@@ -1,0 +1,13 @@
+{
+  "name": "hanuman-fashion-threadstock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HANUMAN FASHION | THREADSTOCK - Garment Product Intelligence & Smart Label Printing System",
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "import:tvse": "cd backend && node scripts/importTvseZip.js",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build"
+  }
+}
