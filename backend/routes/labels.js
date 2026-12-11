@@ -28,6 +28,20 @@ function stripQrElements(elements) {
       return cleaned;
     });
 }
+function resolveSkuStyleId(skuLike = {}) {
+  const candidates = [
+    skuLike.styleId,
+    skuLike.styleRef?.styleId,
+    skuLike.styleCode,
+    skuLike.styleRef?.styleCode
+  ];
+  for (const c of candidates) {
+    const val = String(c || '').trim();
+    if (val) return val;
+  }
+  return '';
+}
+
 const { listSystemPrinters, printImagesViaWindowsDriver, sendRawToWindowsPrinter } = require('../services/windowsPrinterService');
 
 const router = express.Router();

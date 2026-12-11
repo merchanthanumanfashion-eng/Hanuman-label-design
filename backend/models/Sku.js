@@ -14,6 +14,7 @@ const skuSchema = new mongoose.Schema({
   mrp: { type: Number, default: 0 },
   barcodeValue: { type: String, index: true, trim: true, default: '' },
   barcodeType: { type: String, enum: ['CODE128', 'EAN13', 'EAN8'], default: 'CODE128' },
+  imageUrl: { type: String, default: '' },
   status: { type: String, enum: ['Active', 'Inactive', 'Needs Review'], default: 'Active' },
   sourceFile: { type: String, default: '' },
   sourceType: { type: String, enum: ['excel', 'lsdx', 'hybrid', 'manual'], default: 'excel' },

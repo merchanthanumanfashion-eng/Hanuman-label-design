@@ -17,15 +17,27 @@ export default function ProductDetailPage() {
   const [printMsg, setPrintMsg] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const resolveColourImage = (col, data = detail) => {
+    if (!data) return '';
+    const map = data.colourImages || data.style?.colourImages || {};
+    if (col && map[col]) return map[col];
+    const upper = String(col || '').toUpperCase();
+    if (upper && map[upper]) return map[upper];
+    const matchingImg = (data.images || []).find((im) => String(im.colour || '').toUpperCase() === upper);
+    if (matchingImg?.urlPath) return matchingImg.urlPath;
+    return data.style?.primaryImage || data.images?.[0]?.urlPath || '';
+  };
+
   useEffect(() => {
     setLoading(true);
     api.get(`/catalog/styles/${id}`)
       .then((res) => {
         setDetail(res.data);
         const firstSku = res.data.skus?.[0] || null;
+        const initialColour = firstSku?.colour || res.data.style?.colours?.[0] || '';
         setSelectedSku(firstSku);
-        setSelectedColour(firstSku?.colour || res.data.style?.colours?.[0] || '');
-        setActiveImage(res.data.style?.primaryImage || res.data.images?.[0]?.urlPath || '');
+        setSelectedColour(initialColour);
+        setActiveImage(resolveColourImage(initialColour, res.data));
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -54,8 +66,15 @@ export default function ProductDetailPage() {
   if (loading) return <div style={{ padding: 40, color: 'var(--text-secondary)' }}>Loading product workspace...</div>;
   if (!detail?.style) return <div style={{ padding: 40 }}>Product not found.</div>;
 
-  const { style, skus, templates, images, matrix } = detail;
-  const gallery = Array.from(new Set([style.primaryImage, ...(style.images || []), ...(images || []).map((i) => i.urlPath)].filter(Boolean)));
+  const { style, skus, templates, images, colourImages, matrix } = detail;
+  const gallery = Array.from(
+    new Set([
+      style.primaryImage,
+      ...Object.values(colourImages || style.colourImages || {}),
+      ...(style.images || []),
+      ...(images || []).map((i) => i.urlPath)
+    ].filter(Boolean))
+  );
 
   return (
     <div>
@@ -109,8 +128,7 @@ export default function ProductDetailPage() {
                     setSelectedColour(col);
                     const firstInCol = skus.find((s) => s.colour === col);
                     if (firstInCol) setSelectedSku(firstInCol);
-                    const matchingImg = images.find((im) => im.colour === col);
-                    if (matchingImg) setActiveImage(matchingImg.urlPath);
+                    setActiveImage(resolveColourImage(col));
                   }}
                 >
                   <ColourSwatch colour={col} size={11} />
@@ -242,6 +260,7 @@ export default function ProductDetailPage() {
                             onClick={() => {
                               setSelectedSku(cellSku);
                               setSelectedColour(col);
+                              setActiveImage(cellSku.imageUrl || resolveColourImage(col));
                             }}
                             className={`btn btn-sm ${isActive ? 'btn-blue' : 'btn-outline'}`}
                             style={{ fontFamily: 'var(--font-mono)', fontSize: 11, padding: '5px 8px' }}

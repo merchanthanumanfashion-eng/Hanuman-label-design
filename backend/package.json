@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "import:tvse": "node scripts/importTvseZip.js"
+    "import:tvse": "node scripts/importTvseZip.js",
+    "import:images": "node scripts/importImagesFromCsv.js"
   },
   "dependencies": {
     "archiver": "^7.0.1",

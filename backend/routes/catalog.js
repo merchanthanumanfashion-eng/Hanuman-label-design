@@ -166,8 +166,29 @@ router.get('/styles', authenticate, async (req, res) => {
       ProductStyle.countDocuments(filter)
     ]);
 
+    // Backfill primaryImage from ProductStyle.images or ProductImage if empty
+    const missingStyleIds = styles.filter(s => !s.primaryImage && !(s.images && s.images.length)).map(s => s.styleId).filter(Boolean);
+    const fallbackImagesByStyleId = new Map();
+    if (missingStyleIds.length > 0) {
+      const imgs = await ProductImage.find({ styleId: { $in: missingStyleIds } }).sort({ isPrimary: -1, createdAt: 1 }).lean();
+      for (const im of imgs) {
+        if (!fallbackImagesByStyleId.has(im.styleId) && (im.urlPath || im.thumbnailUrl)) {
+          fallbackImagesByStyleId.set(im.styleId, im.urlPath || im.thumbnailUrl);
+        }
+      }
+    }
+
+    const enrichedStyles = styles.map(s => {
+      const resolved = s.primaryImage || (s.images && s.images[0]) || fallbackImagesByStyleId.get(s.styleId) || '';
+      return {
+        ...s,
+        primaryImage: resolved,
+        imageUrl: resolved
+      };
+    });
+
     res.json({
-      styles,
+      styles: enrichedStyles,
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -189,8 +210,36 @@ router.get('/styles/:id', authenticate, async (req, res) => {
     const [skus, templates, images] = await Promise.all([
       Sku.find({ styleRef: style._id }).sort({ colour: 1, size: 1 }).lean(),
       LabelTemplate.find({ brand: style.brand, styleCode: style.styleCode }).select('-elements').limit(50).lean(),
-      ProductImage.find({ brand: style.brand, styleCode: style.styleCode }).lean()
+      ProductImage.find({
+        $or: [
+          { styleId: style.styleId },
+          { brand: style.brand, styleCode: style.styleCode }
+        ]
+      }).sort({ isPrimary: -1, createdAt: 1 }).lean()
     ]);
+
+    const colourImages = { ...(style.colourImages || {}) };
+    for (const sk of skus) {
+      if (sk.colour && sk.imageUrl && !colourImages[sk.colour]) {
+        colourImages[sk.colour] = sk.imageUrl;
+      }
+    }
+    for (const im of images) {
+      if (im.colour && (im.urlPath || im.thumbnailUrl) && !colourImages[im.colour]) {
+        colourImages[im.colour] = im.urlPath || im.thumbnailUrl;
+      }
+    }
+
+    const resolvedPrimary =
+      style.primaryImage ||
+      Object.values(colourImages)[0] ||
+      (style.images && style.images[0]) ||
+      images.find(i => i.isPrimary)?.urlPath ||
+      images[0]?.urlPath ||
+      '';
+    style.primaryImage = resolvedPrimary;
+    style.imageUrl = resolvedPrimary;
+    style.colourImages = colourImages;
 
     // Build Colour x Size variation matrix
     const sizeSet = new Set();
@@ -220,6 +269,7 @@ router.get('/styles/:id', authenticate, async (req, res) => {
       skus,
       templates,
       images,
+      colourImages,
       matrix: {
         colours: Array.from(colourSet).sort(),
         sizes: sortedSizes,

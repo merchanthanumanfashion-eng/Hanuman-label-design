@@ -12,6 +12,7 @@ const productStyleSchema = new mongoose.Schema({
   description: { type: String, default: '' },
   primaryImage: { type: String, default: '' },
   images: [{ type: String }],
+  colourImages: { type: mongoose.Schema.Types.Mixed, default: {} },
   status: { type: String, enum: ['Active', 'Inactive', 'On Hold', 'Needs Review'], default: 'Active' },
   sourceFolder: { type: String, default: '' },
   sourceFiles: [{ type: String }],
