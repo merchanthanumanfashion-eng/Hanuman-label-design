@@ -1,7 +1,11 @@
 import axios from 'axios';
 
+export const BACKEND_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? 'https://hanuman-label-design.onrender.com' : '');
+
 const api = axios.create({
-  baseURL: '/api'
+  baseURL: BACKEND_URL ? `${BACKEND_URL}/api` : '/api'
 });
 
 api.interceptors.request.use((config) => {

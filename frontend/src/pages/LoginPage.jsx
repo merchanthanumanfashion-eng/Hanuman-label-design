@@ -1,28 +1,101 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, ArrowRight } from 'lucide-react';
+import { Lock, Unlock, ArrowRight, UserPlus, KeyRound } from 'lucide-react';
+import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, register, logout } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
+  const [accountType, setAccountType] = useState('user'); // 'user' | 'admin'
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setError('');
+    setSuccess('');
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSuccess('');
     setLoading(true);
     try {
-      await login(username, password);
-      navigate('/');
+      if (mode === 'login') {
+        const loggedInUser = await login(username, password);
+        if (accountType === 'admin' && loggedInUser?.role !== 'admin') {
+          logout();
+          setError('This account is a User account. Please select User to sign in.');
+          setLoading(false);
+          return;
+        }
+        localStorage.setItem('threadstock_view_mode', accountType === 'user' ? 'user' : 'admin');
+        navigate('/brands');
+      } else if (mode === 'register') {
+        if (password !== confirmPassword) {
+          setError('Passwords do not match');
+          setLoading(false);
+          return;
+        }
+        await register({
+          fullName,
+          username,
+          email,
+          password,
+          role: accountType === 'admin' ? 'admin' : 'operator'
+        });
+        setSuccess(`${accountType === 'admin' ? 'Admin' : 'User'} account created successfully. Please sign in.`);
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
+      } else if (mode === 'reset') {
+        if (password !== confirmPassword) {
+          setError('Passwords do not match');
+          setLoading(false);
+          return;
+        }
+        const res = await api.post('/auth/reset-password', {
+          username,
+          email,
+          newPassword: password
+        });
+        setSuccess(res.data?.message || 'Password reset successfully. Please sign in.');
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Login failed');
+      const msg =
+        err.response?.data?.error ||
+        (err.response?.status === 404
+          ? 'Register/Reset endpoint not found (404) — restart the backend server'
+          : err.message) ||
+        'Request failed';
+      setError(msg);
     } finally {
       setLoading(false);
     }
+  };
+
+  const titles = {
+    login: { heading: 'Sign In', sub: 'Authenticate to access product intelligence and label printing.' },
+    register: { heading: 'Register', sub: 'Create a new workspace account.' },
+    reset: { heading: 'Reset Password', sub: 'Verify your username and email to set a new password.' }
   };
 
   return (
@@ -73,9 +146,11 @@ export default function LoginPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent-blue)', fontSize: 12, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
             <Lock size={14} /> Secure Workspace Access
           </div>
-          <h2 style={{ fontFamily: 'var(--font-editorial)', fontSize: 30, marginTop: 8, marginBottom: 6 }}>Sign In</h2>
+          <h2 style={{ fontFamily: 'var(--font-editorial)', fontSize: 30, marginTop: 8, marginBottom: 6 }}>
+            {titles[mode].heading}
+          </h2>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 22 }}>
-            Authenticate to access product intelligence and label printing.
+            {titles[mode].sub}
           </p>
 
           {error && (
@@ -84,40 +159,169 @@ export default function LoginPage() {
             </div>
           )}
 
+          {success && (
+            <div style={{ padding: '10px 12px', background: 'rgba(15, 118, 110, 0.1)', color: 'var(--status-success)', borderRadius: 6, fontSize: 13, marginBottom: 16 }}>
+              {success}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {mode !== 'reset' && (
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Account Type</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${accountType === 'user' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setAccountType('user')}
+                  >
+                    User
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${accountType === 'admin' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setAccountType('admin')}
+                  >
+                    Admin
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Full Name</label>
+                <input
+                  className="input"
+                  style={{ width: '100%' }}
+                  placeholder="Enter full name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Username or Email</label>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>
+                {mode === 'login' ? 'Username or Email' : 'Username'}
+              </label>
               <input
                 className="input"
                 style={{ width: '100%' }}
+                placeholder={mode === 'login' ? 'Enter username or email' : 'Enter username'}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
               />
             </div>
+
+            {mode !== 'login' && (
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Email</label>
+                <input
+                  type="email"
+                  className="input"
+                  style={{ width: '100%' }}
+                  placeholder="Enter email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Password</label>
-              <input
-                type="password"
-                className="input"
-                style={{ width: '100%' }}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>
+                {mode === 'reset' ? 'New Password' : 'Password'}
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  className="input"
+                  style={{ width: '100%', paddingRight: 78 }}
+                  placeholder={mode === 'reset' ? 'Enter new password' : 'Enter password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  style={{
+                    position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
+                    background: showPassword ? 'var(--accent-blue)' : 'var(--bg-ivory)',
+                    color: showPassword ? '#fff' : 'var(--text-secondary)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 5, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                    padding: '4px 8px', fontSize: 11, fontWeight: 600
+                  }}
+                >
+                  {showPassword ? <><Unlock size={12} /> Hide</> : <><Lock size={12} /> Show</>}
+                </button>
+              </div>
             </div>
+
+            {mode !== 'login' && (
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Confirm Password</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    className="input"
+                    style={{ width: '100%', paddingRight: 78 }}
+                    placeholder="Confirm password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    style={{
+                      position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
+                      background: showConfirmPassword ? 'var(--accent-blue)' : 'var(--bg-ivory)',
+                      color: showConfirmPassword ? '#fff' : 'var(--text-secondary)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 5, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                      padding: '4px 8px', fontSize: 11, fontWeight: 600
+                    }}
+                  >
+                    {showConfirmPassword ? <><Unlock size={12} /> Hide</> : <><Lock size={12} /> Show</>}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <button type="submit" className="btn btn-primary" style={{ marginTop: 6, padding: '11px 16px' }} disabled={loading}>
-              {loading ? 'Signing in...' : <>Enter Threadstock <ArrowRight size={15} /></>}
+              {loading ? 'Please wait...' : (
+                <>
+                  {mode === 'login' && <>Enter Threadstock <ArrowRight size={15} /></>}
+                  {mode === 'register' && <>Create Account <ArrowRight size={15} /></>}
+                  {mode === 'reset' && <>Update Password <ArrowRight size={15} /></>}
+                </>
+              )}
             </button>
           </form>
 
-          <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--text-muted)' }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Quick Role Credentials:</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setUsername('admin'); setPassword('admin123'); }}>Admin</button>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setUsername('operator'); setPassword('operator123'); }}>Operator</button>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setUsername('viewer'); setPassword('viewer123'); }}>Read-Only</button>
-            </div>
+          <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {mode !== 'login' && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => switchMode('login')}>
+                Back to Sign In
+              </button>
+            )}
+            {mode !== 'reset' && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => switchMode('reset')}>
+                <KeyRound size={13} /> Reset Password
+              </button>
+            )}
+            {mode !== 'register' && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => switchMode('register')}>
+                <UserPlus size={13} /> Register
+              </button>
+            )}
           </div>
         </div>
       </div>

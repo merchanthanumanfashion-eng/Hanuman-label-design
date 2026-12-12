@@ -41,14 +41,20 @@ export function AuthProvider({ children }) {
     return res.data.user;
   };
 
+  const register = async (payload) => {
+    const res = await api.post('/auth/register', payload);
+    return res.data.user;
+  };
+
   const logout = () => {
     localStorage.removeItem('threadstock_token');
     localStorage.removeItem('threadstock_user');
+    localStorage.removeItem('threadstock_view_mode');
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

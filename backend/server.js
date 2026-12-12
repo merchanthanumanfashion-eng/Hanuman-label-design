@@ -23,9 +23,17 @@ const printersRoutes = require('./routes/printers');
 
 const app = express();
 const server = http.createServer(app);
+const allowedOrigins = process.env.CLIENT_ORIGIN
+  ? Array.from(new Set([
+      ...process.env.CLIENT_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean),
+      'https://hanuman-label-design.vercel.app',
+      'http://localhost:5173'
+    ]))
+  : '*';
+
 const io = new Server(server, {
   cors: {
-    origin: process.env.CLIENT_ORIGIN || '*',
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE']
   }
 });
@@ -41,11 +49,11 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https://assets.myntassets.com'],
-      connectSrc: ["'self'", 'ws:', 'wss:', 'http://localhost:*', 'https://res.cloudinary.com']
+      connectSrc: ["'self'", 'ws:', 'wss:', 'http://localhost:*', 'https://res.cloudinary.com', 'https://hanuman-label-design.onrender.com', 'wss://hanuman-label-design.onrender.com']
     }
   }
 }));
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || '*' }));
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));

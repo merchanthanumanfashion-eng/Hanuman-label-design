@@ -4,6 +4,7 @@
   "private": true,
   "description": "HANUMAN FASHION | THREADSTOCK - Garment Product Intelligence & Smart Label Printing System",
   "scripts": {
+    "start": "node backend/server.js",
     "install:all": "cd backend && npm install && cd ../frontend && npm install",
     "import:tvse": "cd backend && node scripts/importTvseZip.js",
     "dev:backend": "cd backend && npm run dev",

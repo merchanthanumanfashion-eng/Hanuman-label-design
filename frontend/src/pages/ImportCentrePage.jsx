@@ -15,7 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
-import api from '../services/api';
+import api, { BACKEND_URL } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import ColourSwatch from '../components/ColourSwatch';
 
@@ -90,7 +90,7 @@ export default function ImportCentrePage() {
 
   useEffect(() => {
     loadOverviewAndJobs();
-    const socket = io();
+    const socket = BACKEND_URL ? io(BACKEND_URL) : io();
     socket.on('import:progress', (data) => {
       setProgress(data);
       if (data.percent >= 100) {

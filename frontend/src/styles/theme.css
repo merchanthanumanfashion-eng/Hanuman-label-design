@@ -390,6 +390,11 @@ table.data-table tr:hover td {
   border-color: var(--accent-blue);
 }
 
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
 @media (max-width: 960px) {
   .sidebar {
     position: fixed;

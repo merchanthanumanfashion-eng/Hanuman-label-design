@@ -23,6 +23,14 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+function AdminRoute({ children }) {
+  const { user } = useAuth();
+  const viewMode = localStorage.getItem('threadstock_view_mode');
+  const isAdmin = user?.role === 'admin' && viewMode !== 'user';
+  if (!isAdmin) return <Navigate to="/brands" replace />;
+  return children;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -37,19 +45,19 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<OverviewPage />} />
+            <Route index element={<AdminRoute><OverviewPage /></AdminRoute>} />
             <Route path="brands" element={<BrandUniversePage />} />
             <Route path="categories" element={<CategoryExplorerPage />} />
             <Route path="catalogue" element={<ProductCataloguePage mode="catalogue" />} />
             <Route path="styles" element={<ProductCataloguePage mode="styles" />} />
             <Route path="product/:id" element={<ProductDetailPage />} />
             <Route path="skus" element={<SkuExplorerPage />} />
-            <Route path="images" element={<ProductImagesPage />} />
+            <Route path="images" element={<AdminRoute><ProductImagesPage /></AdminRoute>} />
             <Route path="label-studio" element={<LabelStudioPage />} />
             <Route path="bulk-print" element={<BulkPrintPage />} />
-            <Route path="import-centre" element={<ImportCentrePage />} />
-            <Route path="reports" element={<ReportsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route path="import-centre" element={<AdminRoute><ImportCentrePage /></AdminRoute>} />
+            <Route path="reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
+            <Route path="settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
           </Route>
         </Routes>
       </BrowserRouter>

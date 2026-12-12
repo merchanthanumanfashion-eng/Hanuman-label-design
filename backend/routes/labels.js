@@ -794,45 +794,56 @@ router.get('/statements/download', authenticate, async (req, res) => {
     const data = await buildCategoryStatement({ category, month, year, date });
 
     const wb = XLSX.utils.book_new();
-    const summarySheet = XLSX.utils.json_to_sheet(
-      data.summaryByCategory.map((s) => ({
-        Category: s.category,
-        MonthYear: data.yearMonth,
-        Status: s.periodStatus,
-        TotalLabels: s.totalLabels,
-        TotalJobs: s.jobCount
-      }))
-    );
-    XLSX.utils.book_append_sheet(wb, summarySheet, 'Category Summary');
+    const cats = data.categories || ['RK', 'SL', 'NS', 'JM', 'GR', 'OL'];
+    const uniqueSkuCodes = Array.from(new Set(data.entries.map((e) => String(e.skuCode || '').trim()).filter(Boolean)));
+    const skuDocsForVan = uniqueSkuCodes.length > 0
+      ? await Sku.find({ skuCode: { $in: uniqueSkuCodes } }).select('skuCode van').lean()
+      : [];
+    const vanBySkuCode = new Map(skuDocsForVan.map((s) => [String(s.skuCode || '').trim(), String(s.van || '').trim()]));
 
-    const dailySheet = XLSX.utils.json_to_sheet(
-      data.dailyTotals.map((d) => ({
-        Date: d.date,
-        Category: d.category,
-        TotalLabels: d.totalLabels,
-        TotalSKUs: d.totalSkus,
-        PrintJobs: d.jobCount
-      }))
-    );
-    XLSX.utils.book_append_sheet(wb, dailySheet, 'Date-Wise Summary');
+    const groupedMap = new Map();
 
-    const detailSheet = XLSX.utils.json_to_sheet(
-      data.entries.map((e) => ({
-        Date: e.date,
-        Category: e.category,
-        JobNumber: e.jobNumber,
-        LotNumber: e.lotNumber,
-        Brand: e.brand,
-        StyleCode: e.styleCode,
-        SKUCode: e.skuCode,
-        SellerSKU: e.sellerSkuCode,
-        Colour: e.colour,
-        Size: e.size,
-        MRP: e.mrp,
-        Quantity: e.quantity
-      }))
+    for (const e of data.entries) {
+      const skuKey = String(e.skuCode || '').trim() || '-';
+      const colKey = String(e.colour || '').trim() || '-';
+      const mapKey = `${skuKey}||${colKey}`;
+      if (!groupedMap.has(mapKey)) {
+        const row = {
+          'SKU Code': skuKey,
+          VAN: vanBySkuCode.get(skuKey) || '',
+          Colour: colKey
+        };
+        for (const c of cats) row[c] = 0;
+        row.Total = 0;
+        groupedMap.set(mapKey, row);
+      }
+      const row = groupedMap.get(mapKey);
+      const qty = Number(e.quantity) || 1;
+      if (cats.includes(e.category)) {
+        row[e.category] += qty;
+      } else {
+        row[e.category] = (row[e.category] || 0) + qty;
+      }
+      row.Total += qty;
+    }
+
+    const statementRows = Array.from(groupedMap.values()).sort((a, b) =>
+      a['SKU Code'].localeCompare(b['SKU Code']) || a.Colour.localeCompare(b.Colour)
     );
-    XLSX.utils.book_append_sheet(wb, detailSheet, 'SKU Details');
+    const statementSheet = XLSX.utils.json_to_sheet(
+      statementRows.length > 0
+        ? statementRows
+        : [
+            {
+              'SKU Code': '',
+              VAN: '',
+              Colour: '',
+              ...Object.fromEntries(cats.map((c) => [c, 0])),
+              Total: 0
+            }
+          ]
+    );
+    XLSX.utils.book_append_sheet(wb, statementSheet, `Statement ${data.yearMonth}`);
 
     const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
     const filename = `Statement_${data.category}_${data.yearMonth}${data.date ? '_' + data.date : ''}.xlsx`;
