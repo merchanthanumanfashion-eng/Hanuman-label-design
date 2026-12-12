@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, UploadCloud, Download, RefreshCw, XCircle, CheckCircle2, FileSpreadsheet } from 'lucide-react';
 import api from '../services/api';
 
@@ -11,11 +11,19 @@ const MONTHS = [
 
 export default function BulkPrintPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [brands, setBrands] = useState([]);
   const [selectedBrand, setSelectedBrand] = useState('');
   const [styleSearch, setStyleSearch] = useState('');
   const [availableSkus, setAvailableSkus] = useState([]);
-  const [queueItems, setQueueItems] = useState([]);
+  const [queueItems, setQueueItems] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('bulkPrintQueue') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
   const [unmatchedExcel, setUnmatchedExcel] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [printers, setPrinters] = useState([]);
@@ -68,6 +76,73 @@ export default function BulkPrintPage() {
     }).catch(() => {});
     loadJobs();
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bulkPrintQueue', JSON.stringify(queueItems));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [queueItems]);
+
+  useEffect(() => {
+    const stylesParam = searchParams.get('styles');
+    const skusParam = searchParams.get('skus');
+
+    if (stylesParam) {
+      const styleIds = stylesParam.split(',').map((s) => s.trim()).filter(Boolean);
+      if (styleIds.length > 0) {
+        Promise.all(
+          styleIds.map((id) => api.get(`/catalog/styles/${id}`).then((r) => r.data).catch(() => null))
+        ).then((results) => {
+          const loadedSkus = [];
+          for (const data of results) {
+            if (!data?.skus) continue;
+            for (const sk of data.skus) {
+              loadedSkus.push({ ...sk, styleRef: sk.styleRef || data.style });
+            }
+          }
+          if (loadedSkus.length > 0) {
+            setQueueItems((prev) => {
+              const map = new Map(prev.map((p) => [p._id, { ...p }]));
+              for (const sk of loadedSkus) {
+                if (!map.has(sk._id)) map.set(sk._id, { ...sk, quantity: 1 });
+              }
+              return Array.from(map.values());
+            });
+          }
+        });
+      }
+    }
+
+    if (skusParam) {
+      const skuIds = skusParam.split(',').map((s) => s.trim()).filter(Boolean);
+      const skuCodeParam = searchParams.get('skuCode') || '';
+      if (skuIds.length > 0) {
+        const idSet = new Set(skuIds);
+        api.get('/catalog/skus', {
+          params: {
+            ids: skuIds.join(','),
+            q: skuCodeParam || undefined,
+            limit: 200
+          }
+        })
+          .then((r) => {
+            const loadedSkus = (r.data?.skus || []).filter((sk) => idSet.has(sk._id));
+            if (loadedSkus.length > 0) {
+              setQueueItems((prev) => {
+                const map = new Map(prev.map((p) => [p._id, { ...p }]));
+                for (const sk of loadedSkus) {
+                  if (!map.has(sk._id)) map.set(sk._id, { ...sk, quantity: 1 });
+                }
+                return Array.from(map.values());
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     loadStatement();

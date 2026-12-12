@@ -64,7 +64,7 @@ router.get('/brands', authenticate, async (req, res) => {
 router.get('/categories', authenticate, async (req, res) => {
   try {
     const { brand } = req.query;
-    const match = brand ? { brand } : {};
+    const match = brand ? { brand: new RegExp(`^${String(brand).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } : {};
 
     const categories = await ProductStyle.aggregate([
       { $match: match },
@@ -113,12 +113,13 @@ router.get('/styles', authenticate, async (req, res) => {
   try {
     const {
       brand, category, subcategory, styleId, styleName, colour, size,
+      company, sheet, status,
       mrpMin, mrpMax, skuCode, labelAvailability, verificationStatus,
       q, sort = 'styleName', order = 'asc', page = 1, limit = 24
     } = req.query;
 
     const filter = {};
-    if (brand) filter.brand = brand;
+    if (brand) filter.brand = new RegExp(`^${String(brand).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
     if (category) filter.category = category;
     if (subcategory) filter.subcategory = subcategory;
     if (styleId) filter.styleId = { $regex: styleId, $options: 'i' };
@@ -126,6 +127,13 @@ router.get('/styles', authenticate, async (req, res) => {
     if (colour) filter.colours = colour.toUpperCase();
     if (size) filter.sizes = size.toUpperCase();
     if (verificationStatus) filter.verificationStatus = verificationStatus;
+    const companyFilter = String(company || sheet || '').trim();
+    if (companyFilter) {
+      filter.allSheets = { $regex: companyFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    }
+    if (status) {
+      filter.status = status === 'Rejects' ? 'Marketplace - Rejects' : status;
+    }
     if (mrpMin || mrpMax) {
       filter.mrpMax = {};
       if (mrpMin) filter.mrpMax.$gte = Number(mrpMin);
@@ -152,7 +160,9 @@ router.get('/styles', authenticate, async (req, res) => {
         { styleId: { $regex: q, $options: 'i' } },
         { brand: { $regex: q, $options: 'i' } },
         { articleType: { $regex: q, $options: 'i' } },
-        { category: { $regex: q, $options: 'i' } }
+        { category: { $regex: q, $options: 'i' } },
+        { sellerSkuCodes: { $regex: q, $options: 'i' } },
+        { skuIds: { $regex: q, $options: 'i' } }
       ];
     }
 
@@ -183,7 +193,8 @@ router.get('/styles', authenticate, async (req, res) => {
       return {
         ...s,
         primaryImage: resolved,
-        imageUrl: resolved
+        cloudinaryUrl: s.cloudinaryUrl || '',
+        imageUrl: s.cloudinaryUrl || resolved
       };
     });
 
@@ -207,15 +218,18 @@ router.get('/styles/:id', authenticate, async (req, res) => {
     const style = await ProductStyle.findById(req.params.id).lean();
     if (!style) return res.status(404).json({ error: 'Product style not found' });
 
-    const [skus, templates, images] = await Promise.all([
-      Sku.find({ styleRef: style._id }).sort({ colour: 1, size: 1 }).lean(),
+    const [skus, templates, images, otherColours] = await Promise.all([
+      Sku.find({ $or: [{ styleRef: style._id }, { styleId: style.styleId }] }).sort({ colour: 1, size: 1 }).lean(),
       LabelTemplate.find({ brand: style.brand, styleCode: style.styleCode }).select('-elements').limit(50).lean(),
-      ProductImage.find({
-        $or: [
-          { styleId: style.styleId },
-          { brand: style.brand, styleCode: style.styleCode }
-        ]
-      }).sort({ isPrimary: -1, createdAt: 1 }).lean()
+      ProductImage.find(
+        style.styleId
+          ? { styleId: style.styleId }
+          : { brand: style.brand, styleCode: style.styleCode }
+      ).sort({ isPrimary: -1, createdAt: 1 }).lean(),
+      ProductStyle.find({ brand: style.brand, styleCode: style.styleCode, _id: { $ne: style._id } })
+        .select('_id styleId styleName colours primaryImage status')
+        .sort({ styleId: 1 })
+        .lean()
     ]);
 
     const colourImages = { ...(style.colourImages || {}) };
@@ -238,7 +252,8 @@ router.get('/styles/:id', authenticate, async (req, res) => {
       images[0]?.urlPath ||
       '';
     style.primaryImage = resolvedPrimary;
-    style.imageUrl = resolvedPrimary;
+    style.cloudinaryUrl = style.cloudinaryUrl || '';
+    style.imageUrl = style.cloudinaryUrl || resolvedPrimary;
     style.colourImages = colourImages;
 
     // Build Colour x Size variation matrix
@@ -270,6 +285,7 @@ router.get('/styles/:id', authenticate, async (req, res) => {
       templates,
       images,
       colourImages,
+      otherColours,
       matrix: {
         colours: Array.from(colourSet).sort(),
         sizes: sortedSizes,
@@ -302,12 +318,15 @@ router.patch('/styles/:id', authenticate, authorizeRoles('admin'), async (req, r
 router.get('/skus', authenticate, async (req, res) => {
   try {
     const {
-      brand, styleCode, colour, size, status, isDuplicate, q,
+      brand, styleCode, colour, size, status, isDuplicate, q, ids,
       page = 1, limit = 50
     } = req.query;
 
     const filter = {};
-    if (brand) filter.brand = brand;
+    if (ids) {
+      filter._id = { $in: String(ids).split(',').map((s) => s.trim()).filter(Boolean) };
+    }
+    if (brand) filter.brand = new RegExp(`^${String(brand).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
     if (styleCode) filter.styleCode = { $regex: styleCode, $options: 'i' };
     if (colour) filter.colour = colour.toUpperCase();
     if (size) filter.size = size.toUpperCase();
@@ -399,17 +418,21 @@ router.get('/search', authenticate, async (req, res) => {
 // GET /api/catalog/filters - Distinct filter values
 router.get('/filters', authenticate, async (req, res) => {
   try {
-    const [brands, categories, colours, sizes] = await Promise.all([
+    const [brands, categories, colours, sizes, companies, statuses] = await Promise.all([
       Brand.distinct('name'),
       ProductStyle.distinct('category'),
       Sku.distinct('colour'),
-      Sku.distinct('size')
+      Sku.distinct('size'),
+      ProductStyle.distinct('allSheets'),
+      ProductStyle.distinct('status')
     ]);
     res.json({
       brands: brands.filter(Boolean).sort(),
       categories: categories.filter(Boolean).sort(),
       colours: colours.filter(Boolean).sort(),
-      sizes: sizes.filter(Boolean).sort()
+      sizes: sizes.filter(Boolean).sort(),
+      companies: companies.filter(Boolean).sort(),
+      statuses: statuses.filter(Boolean).sort()
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

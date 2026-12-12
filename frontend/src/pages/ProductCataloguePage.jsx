@@ -4,13 +4,22 @@ import { Grid, List, Printer, Tag, Filter, CheckSquare, Square } from 'lucide-re
 import api from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 
+function getCardImageUrl(st) {
+  const raw = st?.cloudinaryUrl || st?.primaryImage || '';
+  if (!raw) return '';
+  if (raw.includes('res.cloudinary.com') && raw.includes('/upload/') && !raw.includes('/upload/f_auto,q_auto')) {
+    return raw.replace('/upload/', '/upload/f_auto,q_auto,w_400/');
+  }
+  return raw;
+}
+
 export default function ProductCataloguePage({ mode = 'catalogue' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const [styles, setStyles] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-  const [filtersMeta, setFiltersMeta] = useState({ brands: [], categories: [], colours: [], sizes: [] });
+  const [filtersMeta, setFiltersMeta] = useState({ brands: [], categories: [], colours: [], sizes: [], companies: [], statuses: [] });
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState(mode === 'styles' ? 'list' : 'grid');
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -18,6 +27,8 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
   const [filters, setFilters] = useState({
     brand: searchParams.get('brand') || '',
     category: searchParams.get('category') || '',
+    company: searchParams.get('company') || '',
+    status: searchParams.get('status') || '',
     colour: searchParams.get('colour') || '',
     size: searchParams.get('size') || '',
     skuCode: searchParams.get('skuCode') || '',
@@ -65,7 +76,7 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
 
   const updateFilter = (key, val) => {
     setFilters((prev) => ({ ...prev, [key]: val, page: 1 }));
-    if (key === 'brand' || key === 'category') {
+    if (key === 'brand' || key === 'category' || key === 'company' || key === 'status') {
       const nextParams = new URLSearchParams(searchParams);
       if (val) nextParams.set(key, val);
       else nextParams.delete(key);
@@ -80,7 +91,11 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
           <div className="editorial-kicker">{mode === 'styles' ? 'Style Intelligence' : 'Visual Merchandising'}</div>
           <h1 className="editorial-title">{mode === 'styles' ? 'Style Explorer' : 'Product Catalogue'}</h1>
           <p className="editorial-subtitle">
-            Showing {pagination.total} garment styles{filters.brand ? ` in ${filters.brand}` : ''}.
+            {pagination.total > 0
+              ? `Showing ${(pagination.page - 1) * (pagination.limit || 24) + 1}–${Math.min(pagination.page * (pagination.limit || 24), pagination.total)} of ${pagination.total} garment styles`
+              : 'Showing 0 garment styles'}
+            {filters.brand ? ` in ${filters.brand}` : ''}
+            {filters.company ? ` • ${filters.company}` : ''}
           </p>
         </div>
 
@@ -88,17 +103,7 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
           {selectedIds.size > 0 && (
             <button
               className="btn btn-blue"
-              onClick={() => {
-                if (selectedIds.size === 1) {
-                  const onlyId = Array.from(selectedIds)[0];
-                  const st = styles.find((x) => x._id === onlyId);
-                  if (st) {
-                    navigate(`/label-studio?styleCode=${encodeURIComponent(st.styleCode)}&brand=${encodeURIComponent(st.brand || '')}&print=1`);
-                    return;
-                  }
-                }
-                navigate(`/bulk-print?styles=${Array.from(selectedIds).join(',')}`);
-              }}
+              onClick={() => navigate(`/bulk-print?styles=${Array.from(selectedIds).join(',')}`)}
             >
               <Printer size={15} /> Print Selected ({selectedIds.size})
             </button>
@@ -136,6 +141,16 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
             value={filters.q}
             onChange={(e) => updateFilter('q', e.target.value)}
           />
+          <select className="select" value={filters.company} onChange={(e) => updateFilter('company', e.target.value)}>
+            <option value="">All Companies</option>
+            {(filtersMeta.companies || []).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select className="select" value={filters.status} onChange={(e) => updateFilter('status', e.target.value)}>
+            <option value="">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Draft">Draft</option>
+            <option value="Marketplace - Rejects">Rejects</option>
+          </select>
           <select className="select" value={filters.brand} onChange={(e) => updateFilter('brand', e.target.value)}>
             <option value="">All Brands</option>
             {filtersMeta.brands.map((b) => <option key={b} value={b}>{b}</option>)}
@@ -188,7 +203,7 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
           <button
             className="btn btn-outline"
             style={{ marginTop: 14 }}
-            onClick={() => setFilters({ brand: '', category: '', colour: '', size: '', skuCode: '', labelAvailability: '', q: '', sort: 'styleName', order: 'asc', page: 1 })}
+            onClick={() => setFilters({ brand: '', category: '', company: '', status: '', colour: '', size: '', skuCode: '', labelAvailability: '', q: '', sort: 'styleName', order: 'asc', page: 1 })}
           >
             Reset Filters
           </button>
@@ -211,8 +226,8 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
                 }}
               >
                 <div style={{ height: 240, background: '#EFECE5', position: 'relative', overflow: 'hidden' }}>
-                  {st.primaryImage ? (
-                    <img src={st.primaryImage} alt={st.styleName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  {getCardImageUrl(st) ? (
+                    <img src={getCardImageUrl(st)} alt={st.styleName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <div style={{
                       height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -241,6 +256,14 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
                   >
                     <Tag size={10} /> {st.labelTemplateCount > 0 ? `${st.labelTemplateCount} Labels` : 'No Label'}
                   </span>
+                  {st.status && st.status !== 'Active' && (
+                    <span
+                      className={`badge ${st.status === 'Draft' ? 'badge-neutral' : 'badge-danger'}`}
+                      style={{ position: 'absolute', bottom: 10, left: 10, background: 'rgba(255,255,255,0.95)' }}
+                    >
+                      {st.status}
+                    </span>
+                  )}
                 </div>
 
                 <div className="card-pad" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -259,6 +282,10 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
                     {(st.colours || []).length > 4 && (
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>+{st.colours.length - 4}</span>
                     )}
+                  </div>
+
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                    Sizes: <span className="mono">{(st.sizes || []).length > 0 ? st.sizes.join(', ') : '—'}</span>
                   </div>
 
                   <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -294,8 +321,8 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
                 {styles.map((st) => (
                   <tr key={st._id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/product/${st._id}`)}>
                     <td>
-                      {st.primaryImage ? (
-                        <img src={st.primaryImage} alt={st.styleCode} style={{ width: 40, height: 48, objectFit: 'cover', borderRadius: 4 }} />
+                      {getCardImageUrl(st) ? (
+                        <img src={getCardImageUrl(st)} alt={st.styleCode} style={{ width: 40, height: 48, objectFit: 'cover', borderRadius: 4 }} />
                       ) : (
                         <div style={{ width: 40, height: 48, background: '#EFECE5', borderRadius: 4, fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B9098' }}>N/A</div>
                       )}

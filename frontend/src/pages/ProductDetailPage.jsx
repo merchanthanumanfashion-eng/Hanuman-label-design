@@ -13,6 +13,14 @@ export default function ProductDetailPage() {
   const [selectedSku, setSelectedSku] = useState(null);
   const [activeImage, setActiveImage] = useState('');
   const [selectedColour, setSelectedColour] = useState('');
+  const [selectedSkuIds, setSelectedSkuIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('bulkPrintQueue') || '[]');
+      return new Set(saved.map((q) => q._id).filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  });
   const [printing, setPrinting] = useState(false);
   const [printMsg, setPrintMsg] = useState('');
   const [loading, setLoading] = useState(true);
@@ -20,12 +28,16 @@ export default function ProductDetailPage() {
   const resolveColourImage = (col, data = detail) => {
     if (!data) return '';
     const map = data.colourImages || data.style?.colourImages || {};
-    if (col && map[col]) return map[col];
     const upper = String(col || '').toUpperCase();
-    if (upper && map[upper]) return map[upper];
+    const mapped = (col && map[col]) || (upper && map[upper]) || '';
+    if (data.style?.cloudinaryUrl && (!mapped || mapped === data.style?.primaryImage)) {
+      return data.style.cloudinaryUrl;
+    }
+    if (mapped) return mapped;
     const matchingImg = (data.images || []).find((im) => String(im.colour || '').toUpperCase() === upper);
+    if (matchingImg?.cloudinaryUrl) return matchingImg.cloudinaryUrl;
     if (matchingImg?.urlPath) return matchingImg.urlPath;
-    return data.style?.primaryImage || data.images?.[0]?.urlPath || '';
+    return data.style?.cloudinaryUrl || data.style?.primaryImage || data.images?.[0]?.cloudinaryUrl || data.images?.[0]?.urlPath || '';
   };
 
   useEffect(() => {
@@ -42,6 +54,53 @@ export default function ProductDetailPage() {
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [id]);
+
+  const toggleBulkQueueSku = (skuObj) => {
+    if (!skuObj?._id) return;
+    let queue = [];
+    try {
+      queue = JSON.parse(localStorage.getItem('bulkPrintQueue') || '[]');
+      if (!Array.isArray(queue)) queue = [];
+    } catch {
+      queue = [];
+    }
+
+    const exists = queue.some((item) => item._id === skuObj._id);
+    if (exists) {
+      queue = queue.filter((item) => item._id !== skuObj._id);
+    } else {
+      queue.push({
+        ...skuObj,
+        styleRef: skuObj.styleRef || detail?.style || undefined,
+        quantity: 1
+      });
+    }
+    localStorage.setItem('bulkPrintQueue', JSON.stringify(queue));
+    setSelectedSkuIds(new Set(queue.map((q) => q._id).filter(Boolean)));
+  };
+
+  const addSkusToBulkQueue = (skuList) => {
+    let queue = [];
+    try {
+      queue = JSON.parse(localStorage.getItem('bulkPrintQueue') || '[]');
+      if (!Array.isArray(queue)) queue = [];
+    } catch {
+      queue = [];
+    }
+    const map = new Map(queue.map((item) => [item._id, item]));
+    for (const sk of skuList) {
+      if (sk?._id && !map.has(sk._id)) {
+        map.set(sk._id, {
+          ...sk,
+          styleRef: sk.styleRef || detail?.style || undefined,
+          quantity: 1
+        });
+      }
+    }
+    const nextQueue = Array.from(map.values());
+    localStorage.setItem('bulkPrintQueue', JSON.stringify(nextQueue));
+    setSelectedSkuIds(new Set(nextQueue.map((q) => q._id).filter(Boolean)));
+  };
 
   const handlePrintSku = async (sku) => {
     if (!sku) return;
@@ -66,13 +125,15 @@ export default function ProductDetailPage() {
   if (loading) return <div style={{ padding: 40, color: 'var(--text-secondary)' }}>Loading product workspace...</div>;
   if (!detail?.style) return <div style={{ padding: 40 }}>Product not found.</div>;
 
-  const { style, skus, templates, images, colourImages, matrix } = detail;
+  const { style, skus, templates, images, colourImages, otherColours = [], matrix } = detail;
+  const mainStyleImg = style.cloudinaryUrl || style.primaryImage;
+  const activeColourUrl = resolveColourImage(selectedColour);
   const gallery = Array.from(
     new Set([
-      style.primaryImage,
-      ...Object.values(colourImages || style.colourImages || {}),
-      ...(style.images || []),
-      ...(images || []).map((i) => i.urlPath)
+      activeColourUrl || mainStyleImg,
+      ...((images || [])
+        .filter((i) => !selectedColour || !i.colour || String(i.colour).toUpperCase() === String(selectedColour).toUpperCase())
+        .map((i) => i.cloudinaryUrl || i.urlPath))
     ].filter(Boolean))
   );
 
@@ -143,10 +204,17 @@ export default function ProductDetailPage() {
           <div className="card card-pad">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.16em', color: 'var(--accent-blue)' }}>{style.brand}</span>
-              <span className={`badge ${style.verificationStatus === 'verified' ? 'badge-success' : 'badge-warning'}`}>
-                {style.verificationStatus === 'verified' ? <CheckCircle2 size={11} /> : <AlertTriangle size={11} />}
-                {style.verificationStatus === 'verified' ? 'Verified' : 'Needs Review'}
-              </span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {style.status && (
+                  <span className={`badge ${style.status === 'Active' ? 'badge-success' : style.status === 'Draft' ? 'badge-neutral' : 'badge-danger'}`}>
+                    {style.status}
+                  </span>
+                )}
+                <span className={`badge ${style.verificationStatus === 'verified' ? 'badge-success' : 'badge-warning'}`}>
+                  {style.verificationStatus === 'verified' ? <CheckCircle2 size={11} /> : <AlertTriangle size={11} />}
+                  {style.verificationStatus === 'verified' ? 'Verified' : 'Needs Review'}
+                </span>
+              </div>
             </div>
 
             <h1 style={{ fontFamily: 'var(--font-editorial)', fontSize: 34, lineHeight: 1.1, marginTop: 8 }}>{style.styleName}</h1>
@@ -171,9 +239,41 @@ export default function ProductDetailPage() {
               </div>
             </div>
 
-            <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)' }}>
-              Source Folder: <span className="mono">{style.sourceFolder || 'N/A'}</span>
+            <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+              <span>Catalogued: <strong>{style.cataloguedDate || '—'}</strong></span>
+              <span>Sheet: <strong>{(style.allSheets && style.allSheets.length > 0) ? style.allSheets.join(' | ') : (style.sheet || '—')}</strong></span>
+              {style.myntraPage && (
+                <a
+                  href={style.myntraPage}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+                >
+                  <ExternalLink size={12} /> View on Myntra
+                </a>
+              )}
             </div>
+
+            {otherColours.length > 0 && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--text-muted)', marginBottom: 8 }}>
+                  OTHER COLOURS OF {style.styleCode} ({otherColours.length})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {otherColours.map((oc) => (
+                    <button
+                      key={oc._id}
+                      className="btn btn-sm btn-outline"
+                      onClick={() => navigate(`/product/${oc._id}`)}
+                      title={`${oc.styleName} (ID: ${oc.styleId})`}
+                    >
+                      <ColourSwatch colour={(oc.colours && oc.colours[0]) || oc.styleId} size={11} />
+                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>({oc.styleId})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Selected SKU Card + Barcode + Print Action */}
@@ -188,10 +288,10 @@ export default function ProductDetailPage() {
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button
-                    className="btn btn-outline btn-sm"
-                    onClick={() => navigate(`/label-studio?sku=${encodeURIComponent(selectedSku.skuCode)}`)}
+                    className={`btn btn-sm ${selectedSkuIds.has(selectedSku._id) ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => toggleBulkQueueSku(selectedSku)}
                   >
-                    <Tag size={14} /> Open in Studio
+                    {selectedSkuIds.has(selectedSku._id) ? 'Selected ✓' : 'Select'}
                   </button>
                   <button
                     className="btn btn-blue btn-sm"
@@ -275,6 +375,76 @@ export default function ProductDetailPage() {
                   })}
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Sizes, Seller SKU Codes & SKU IDs */}
+      <div className="card card-pad" style={{ marginBottom: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 700 }}>All Sizes &amp; SKU Codes ({skus.length})</h3>
+                  {selectedSkuIds.size > 0 && (
+            <span className="badge badge-success" style={{ fontSize: 12 }}>
+              {selectedSkuIds.size} in Bulk Print Batch
+            </span>
+          )}
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: 34 }}>
+                  <input
+                    type="checkbox"
+                    checked={skus.length > 0 && skus.every((s) => selectedSkuIds.has(s._id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        addSkusToBulkQueue(skus);
+                      } else {
+                        const removeIds = new Set(skus.map((s) => s._id));
+                        let queue = [];
+                        try {
+                          queue = JSON.parse(localStorage.getItem('bulkPrintQueue') || '[]');
+                        } catch {
+                          queue = [];
+                        }
+                        const nextQueue = queue.filter((q) => !removeIds.has(q._id));
+                        localStorage.setItem('bulkPrintQueue', JSON.stringify(nextQueue));
+                        setSelectedSkuIds(new Set(nextQueue.map((q) => q._id).filter(Boolean)));
+                      }
+                    }}
+                  />
+                </th>
+                <th>Size</th>
+                <th>Colour</th>
+                <th>Seller SKU Code</th>
+                <th>SKU ID</th>
+                <th>SKU Code</th>
+                <th>MRP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {skus.map((sk) => {
+                const checked = selectedSkuIds.has(sk._id);
+                return (
+                  <tr key={sk._id} style={{ cursor: 'pointer' }} onClick={() => setSelectedSku(sk)}>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleBulkQueueSku(sk)}
+                      />
+                    </td>
+                    <td style={{ fontWeight: 700 }}>{sk.size}</td>
+                    <td><ColourSwatch colour={sk.colour} size={11} /></td>
+                    <td className="mono">{sk.sellerSkuCode || '—'}</td>
+                    <td className="mono">{sk.skuId || '—'}</td>
+                    <td className="mono">{sk.skuCode}</td>
+                    <td className="mono">{sk.mrp > 0 ? `₹${sk.mrp}` : '—'}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

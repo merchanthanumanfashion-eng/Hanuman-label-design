@@ -13,6 +13,9 @@ backend/.mongodb_data/
 backend/backups/
 backend/data/
 backend/logs/
+backups/
+data/
+reports/
 backend/uploads/
 frontend/dist/
 output/

@@ -11,6 +11,8 @@ const ListingSyncItemSchema = new mongoose.Schema(
     articleType: { type: String, default: '' },
     styleName: { type: String, default: '' },
     sheetName: { type: String, default: '' },
+    sheet: { type: String, default: '' },
+    allSheets: [{ type: String, index: true }],
     syncStatus: {
       type: String,
       enum: ['pending', 'synced', 'failed', 'missing_style_id'],

@@ -991,13 +991,16 @@ async function runExcelImport(
       const mrpMin = s.mrps.length ? Math.min(...s.mrps) : 0;
       const mrpMax = s.mrps.length ? Math.max(...s.mrps) : 0;
       const matchedImgs = imageByStyleId.get(s.styleId) || imageByStyleCode.get(s.styleCode) || [];
+      const upsertFilter = s.styleId ? { styleId: s.styleId } : { brand: s.brand, styleCode: s.styleCode };
       styleOps.push({
         updateOne: {
-          filter: { brand: s.brand, styleCode: s.styleCode },
+          filter: upsertFilter,
           update: {
             $set: {
               styleId: s.styleId,
+              styleCode: s.styleCode,
               styleName: s.styleName,
+              brand: s.brand,
               brandRef: brandIdMap.get(s.brand),
               articleType: s.articleType,
               category: s.category,
@@ -1021,6 +1024,7 @@ async function runExcelImport(
 
     const allStyles = await ProductStyle.find({}).lean();
     for (const st of allStyles) {
+      if (st.styleId) styleIdMap.set(st.styleId, st._id);
       styleIdMap.set(`${st.brand}::${st.styleCode}`, st._id);
     }
 
@@ -1030,7 +1034,7 @@ async function runExcelImport(
         filter: { brand: k.brand, skuCode: k.skuCode, sellerSkuCode: k.sellerSkuCode },
         update: {
           $set: {
-            styleRef: styleIdMap.get(k.styleKey),
+            styleRef: (k.styleId && styleIdMap.get(k.styleId)) || styleIdMap.get(k.styleKey),
             styleId: k.styleId,
             styleCode: k.styleCode,
             skuId: k.skuId,

@@ -206,8 +206,8 @@ export default function MainLayout() {
                         onMouseEnter={(e) => e.currentTarget.style.background = '#F3F1EC'}
                         onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                       >
-                        {st.primaryImage ? (
-                          <img src={st.primaryImage} alt={st.styleCode} style={{ width: 36, height: 42, objectFit: 'cover', borderRadius: 4 }} />
+                        {(st.cloudinaryUrl || st.primaryImage) ? (
+                          <img src={st.cloudinaryUrl || st.primaryImage} alt={st.styleCode} style={{ width: 36, height: 42, objectFit: 'cover', borderRadius: 4 }} />
                         ) : (
                           <div style={{ width: 36, height: 42, background: '#EFECE5', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#8B9098' }}>NO IMG</div>
                         )}

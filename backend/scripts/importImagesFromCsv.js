@@ -6,7 +6,10 @@ const ProductStyle = require('../models/ProductStyle');
 const ProductImage = require('../models/ProductImage');
 const Sku = require('../models/Sku');
 
-const STYLE_CSV_PATH = path.resolve(__dirname, '../data/STYLE ID CSV/style_id_images.csv');
+const STYLE_CSV_CANDIDATES = [
+  path.resolve(__dirname, '../../data/style_id_images_FULL.csv'),
+  path.resolve(__dirname, '../data/STYLE ID CSV/style_id_images.csv')
+];
 const SKU_CSV_CANDIDATES = [
   path.resolve(__dirname, '../data/STYLE ID CSV/sku_style_images.csv'),
   path.resolve(__dirname, '../data/STYLE ID CSV/sku_style_images (1).csv')
@@ -97,15 +100,19 @@ async function main() {
     process.exit(1);
   }
 
-  // 1. Load style_id_images.csv (styleId -> https:// image url)
+  // 1. Load style_id_images_FULL.csv (or fallback style_id_images.csv): styleId -> https:// image url
   const styleImageMap = new Map();
+  const styleNoImageSet = new Set();
   let styleCsvSkipped = 0;
-  if (fs.existsSync(STYLE_CSV_PATH)) {
-    const styleRows = parseCsv(fs.readFileSync(STYLE_CSV_PATH, 'utf8'));
+  const styleCsvPath = STYLE_CSV_CANDIDATES.find((p) => fs.existsSync(p));
+  if (styleCsvPath) {
+    const styleRows = parseCsv(fs.readFileSync(styleCsvPath, 'utf8'));
     for (const row of styleRows) {
       const sid = String(row['style id'] || '').trim();
+      const hasImgFlag = String(row['has image'] || '').trim().toUpperCase();
       const url = String(row['image url'] || '').trim();
-      if (!sid || !isHttpsUrl(url)) {
+      if (!sid || hasImgFlag === 'NO' || !isHttpsUrl(url)) {
+        if (sid && hasImgFlag === 'NO') styleNoImageSet.add(sid);
         styleCsvSkipped++;
         continue;
       }
@@ -233,16 +240,18 @@ async function main() {
       }
     }
 
-    // Main image = first colour that has an image (falling back to styleId CSV or existing primaryImage)
+    // Main image = first colour that has an image (rows with has image = NO keep empty placeholder)
     let primaryImage = '';
-    for (const col of orderedColours) {
-      if (colourImages[col]) {
-        primaryImage = colourImages[col];
-        break;
+    if (!styleNoImageSet.has(String(st.styleId || '').trim())) {
+      for (const col of orderedColours) {
+        if (colourImages[col]) {
+          primaryImage = colourImages[col];
+          break;
+        }
       }
-    }
-    if (!primaryImage) {
-      primaryImage = styleImageMap.get(String(st.styleId || '').trim()) || st.primaryImage || '';
+      if (!primaryImage) {
+        primaryImage = styleImageMap.get(String(st.styleId || '').trim()) || st.primaryImage || '';
+      }
     }
 
     const allUrls = Array.from(
