@@ -174,20 +174,31 @@ export default function BulkPrintPage() {
     try {
       const res = await api.post('/labels/bulk-excel-validate', fd);
       const matched = res.data.matched || [];
-      setQueueItems((prev) => {
-        const map = new Map(prev.map((p) => [p._id, { ...p }]));
-        for (const m of matched) {
-          if (map.has(m._id)) {
-            map.get(m._id).quantity = (Number(map.get(m._id).quantity) || 0) + (Number(m.quantity) || 1);
-          } else {
-            map.set(m._id, { ...m, quantity: Number(m.quantity) || 1 });
+      const unmatched = res.data.unmatched || [];
+      if (matched.length > 0) {
+        setQueueItems((prev) => {
+          const map = new Map(prev.map((p) => [p._id, { ...p }]));
+          for (const m of matched) {
+            if (map.has(m._id)) {
+              const existing = map.get(m._id);
+              map.set(m._id, {
+                ...existing,
+                quantity: (Number(existing.quantity) || 0) + (Number(m.quantity) || 1)
+              });
+            } else {
+              map.set(m._id, { ...m, quantity: Number(m.quantity) || 1 });
+            }
           }
-        }
-        return Array.from(map.values());
-      });
-      setUnmatchedExcel(res.data.unmatched || []);
+          return Array.from(map.values());
+        });
+      } else if (unmatched.length === 0) {
+        alert('No SKU rows found in the uploaded Excel file.');
+      }
+      setUnmatchedExcel(unmatched);
     } catch (err) {
       alert(err.response?.data?.error || 'Excel validation failed');
+    } finally {
+      e.target.value = '';
     }
   };
 

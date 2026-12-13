@@ -634,13 +634,19 @@ router.post('/bulk-excel-validate', authenticate, upload.single('file'), async (
         }
         const qty = Math.max(1, rawQty || 1);
 
+        const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const ciRegex = new RegExp(`^${escaped}$`, 'i');
         const sku = await Sku.findOne({
           $or: [
             { skuCode: code },
             { sellerSkuCode: code },
             { skuId: code },
             { van: code },
-            { barcodeValue: code }
+            { barcodeValue: code },
+            { skuCode: ciRegex },
+            { sellerSkuCode: ciRegex },
+            { van: ciRegex },
+            { barcodeValue: ciRegex }
           ]
         }).populate('styleRef', 'styleName articleType styleId styleCode').lean();
 

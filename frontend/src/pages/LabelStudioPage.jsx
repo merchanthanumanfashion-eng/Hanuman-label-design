@@ -230,7 +230,19 @@ export default function LabelStudioPage() {
   const [barcodeValidation, setBarcodeValidation] = useState(null);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [tsplPreview, setTsplPreview] = useState('');
-  const [bulkQueue, setBulkQueue] = useState([]);
+  const [bulkQueue, setBulkQueue] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('bulk') === '1') {
+        const rawBulk = sessionStorage.getItem('labelStudioBulkQueue');
+        if (rawBulk) {
+          const parsed = JSON.parse(rawBulk);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [printProgress, setPrintProgress] = useState({ active: false, current: 0, total: 0, stopped: false });
   const stopPrintRef = useRef(false);
   const abortControllerRef = useRef(null);
@@ -316,7 +328,6 @@ export default function LabelStudioPage() {
           if (Array.isArray(parsedBulk) && parsedBulk.length > 0) {
             setBulkQueue(parsedBulk);
           }
-          sessionStorage.removeItem('labelStudioBulkQueue');
         }
       } catch {}
     }
