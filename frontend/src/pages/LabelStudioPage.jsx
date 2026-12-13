@@ -5,7 +5,7 @@ import {
   AlertTriangle, Eye, Sliders, HelpCircle, X, RotateCw,
   GripVertical, Undo2, Redo2, Copy, ClipboardPaste, Edit2, Pause
 } from 'lucide-react';
-import api, { resolveAssetUrl } from '../services/api';
+import api, { resolveAssetUrl, cachedGet } from '../services/api';
 import BarcodeCanvas from '../components/BarcodeCanvas';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -275,8 +275,8 @@ export default function LabelStudioPage() {
       if (tspl?.Name) setSystemPrinterName(tspl.Name);
     }).catch(() => { });
 
-    api.get('/printers').then((r) => {
-      const list = r.data.printers || [];
+    cachedGet('/printers').then((data) => {
+      const list = data.printers || [];
       setPrinters(list);
       const def = list.find((p) => p.name?.includes('TSC')) || list.find((p) => p.isDefault) || list[0];
       if (def) {
@@ -415,17 +415,21 @@ export default function LabelStudioPage() {
   useEffect(() => {
     api.get('/labels/templates', { params: { q: tplSearch || undefined, limit: 25 } })
       .then((r) => {
-        setTemplates(r.data.templates || []);
-        if (!activeTpl && r.data.templates?.[0]) {
-          const def = r.data.templates.find((t) => t.isDefault) || r.data.templates[0];
-          const cleaned = stripQrElements(def.elements);
-          setActiveTpl({
-            ...def,
-            labelWidthMm: 70,
-            labelHeightMm: 50,
-            orientation: 'landscape',
-            elements: cleaned.length >= 10 ? cleaned : COMPACT_70X50_ELEMENTS
-          });
+        const list = r.data.templates || [];
+        setTemplates(list);
+        if (!activeTpl && list[0]) {
+          const def = list.find((t) => t.isDefault) || list[0];
+          api.get(`/labels/templates/${def._id}`).then((detailRes) => {
+            const full = detailRes.data.template || def;
+            const cleaned = stripQrElements(full.elements);
+            setActiveTpl({
+              ...full,
+              labelWidthMm: 70,
+              labelHeightMm: 50,
+              orientation: 'landscape',
+              elements: cleaned.length >= 10 ? cleaned : COMPACT_70X50_ELEMENTS
+            });
+          }).catch(() => {});
         }
       })
       .catch(() => { });
@@ -826,7 +830,7 @@ export default function LabelStudioPage() {
       } else {
         setStatusMsg({
           type: 'error',
-          text: err.response?.data?.error || 'Printer communication failed. Verify printer connection.'
+          text: err.response?.data?.error || err.message || 'Print request failed. Please try again.'
         });
       }
     } finally {
@@ -1166,14 +1170,19 @@ export default function LabelStudioPage() {
                 <div
                   key={t._id}
                   onClick={() => {
-                    const cleaned = stripQrElements(t.elements);
-                    setActiveTpl({
-                      ...t,
-                      labelWidthMm: 70,
-                      labelHeightMm: 50,
-                      orientation: 'landscape',
-                      elements: cleaned.length >= 10 ? cleaned : COMPACT_70X50_ELEMENTS
-                    });
+                    api.get(`/labels/templates/${t._id}`)
+                      .then((res) => {
+                        const full = res.data.template || t;
+                        const cleaned = stripQrElements(full.elements);
+                        setActiveTpl({
+                          ...full,
+                          labelWidthMm: 70,
+                          labelHeightMm: 50,
+                          orientation: 'landscape',
+                          elements: cleaned.length >= 10 ? cleaned : COMPACT_70X50_ELEMENTS
+                        });
+                      })
+                      .catch(() => {});
                     setSelectedIds([]);
                     if (!sampleSku && (t.skuCode || t.styleCode)) {
                       api.get('/catalog/skus', { params: { q: t.skuCode || t.styleCode, limit: 1 } })

@@ -64,6 +64,7 @@ const labelTemplateSchema = new mongoose.Schema({
   elements: [labelElementSchema]
 }, { timestamps: true });
 
+labelTemplateSchema.index({ brand: 1, styleCode: 1 });
 labelTemplateSchema.index({ templateName: 'text', brand: 'text', styleCode: 'text', skuCode: 'text', originalLsdxPath: 'text' });
 
 module.exports = mongoose.model('LabelTemplate', labelTemplateSchema);

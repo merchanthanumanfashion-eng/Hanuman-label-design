@@ -42,4 +42,6 @@ const printJobSchema = new mongoose.Schema({
   errorMessage: { type: String, default: '' }
 }, { timestamps: true });
 
+printJobSchema.index({ status: 1, isTestPrint: 1, yearMonth: 1 });
+
 module.exports = mongoose.model('PrintJob', printJobSchema);

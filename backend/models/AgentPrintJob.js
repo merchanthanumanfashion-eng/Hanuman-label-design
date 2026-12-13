@@ -22,4 +22,7 @@ const agentPrintJobSchema = new mongoose.Schema(
   }
 );
 
+agentPrintJobSchema.index({ status: 1, createdAt: 1 });
+agentPrintJobSchema.index({ createdAt: -1 });
+
 module.exports = mongoose.model('AgentPrintJob', agentPrintJobSchema);

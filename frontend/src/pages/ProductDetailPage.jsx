@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Printer, Tag, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react';
-import api, { resolveAssetUrl } from '../services/api';
+import api, { resolveAssetUrl, optimizeCloudinaryUrl } from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 import BarcodeCanvas from '../components/BarcodeCanvas';
 
@@ -149,7 +149,7 @@ export default function ProductDetailPage() {
         <div className="card card-pad">
           <div style={{ height: 420, background: '#EFECE5', borderRadius: 10, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {activeImage ? (
-              <img src={activeImage} alt={style.styleName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              <img src={optimizeCloudinaryUrl(activeImage, 900)} alt={style.styleName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             ) : (
               <div style={{ textAlign: 'center', padding: 30 }}>
                 <div style={{ fontSize: 12, letterSpacing: '0.16em', color: 'var(--text-muted)' }}>{style.brand}</div>
@@ -164,8 +164,9 @@ export default function ProductDetailPage() {
               {gallery.map((src) => (
                 <img
                   key={src}
-                  src={src}
+                  src={optimizeCloudinaryUrl(src, 160)}
                   alt="thumb"
+                  loading="lazy"
                   onClick={() => setActiveImage(src)}
                   style={{
                     width: 64, height: 74, objectFit: 'cover', borderRadius: 6, cursor: 'pointer',

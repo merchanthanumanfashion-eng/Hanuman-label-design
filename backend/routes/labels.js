@@ -116,7 +116,12 @@ router.get('/templates', authenticate, async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, Number(limit) || 30));
 
     const [templates, total] = await Promise.all([
-      LabelTemplate.find(filter).sort({ isDefault: -1, isCustom: -1, createdAt: -1 }).skip((pageNum - 1) * limitNum).limit(limitNum).lean(),
+      LabelTemplate.find(filter)
+        .select('-elements -rawMetadata')
+        .sort({ isDefault: -1, isCustom: -1, createdAt: -1 })
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .lean(),
       LabelTemplate.countDocuments(filter)
     ]);
 

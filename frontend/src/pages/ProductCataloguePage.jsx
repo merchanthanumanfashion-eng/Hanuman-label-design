@@ -1,16 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Grid, List, Printer, Tag, Filter, CheckSquare, Square } from 'lucide-react';
-import api from '../services/api';
+import api, { cachedGet, optimizeCloudinaryUrl } from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 
 function getCardImageUrl(st) {
-  const raw = st?.cloudinaryUrl || st?.primaryImage || '';
-  if (!raw) return '';
-  if (raw.includes('res.cloudinary.com') && raw.includes('/upload/') && !raw.includes('/upload/f_auto,q_auto')) {
-    return raw.replace('/upload/', '/upload/f_auto,q_auto,w_400/');
-  }
-  return raw;
+  return optimizeCloudinaryUrl(st?.cloudinaryUrl || st?.primaryImage || '', 400);
 }
 
 export default function ProductCataloguePage({ mode = 'catalogue' }) {
@@ -40,15 +35,16 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
   });
 
   useEffect(() => {
-    api.get('/catalog/filters').then((r) => setFiltersMeta(r.data)).catch(() => {});
+    cachedGet('/catalog/filters').then((data) => setFiltersMeta(data)).catch(() => {});
   }, []);
 
   useEffect(() => {
-    setFilters((prev) => ({
-      ...prev,
-      brand: searchParams.get('brand') || prev.brand,
-      category: searchParams.get('category') || prev.category
-    }));
+    const nextBrand = searchParams.get('brand') || '';
+    const nextCat = searchParams.get('category') || '';
+    setFilters((prev) => {
+      if (prev.brand === nextBrand && prev.category === nextCat) return prev;
+      return { ...prev, brand: nextBrand, category: nextCat };
+    });
   }, [searchParams]);
 
   useEffect(() => {
@@ -227,7 +223,7 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
               >
                 <div style={{ height: 240, background: '#EFECE5', position: 'relative', overflow: 'hidden' }}>
                   {getCardImageUrl(st) ? (
-                    <img src={getCardImageUrl(st)} alt={st.styleName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={getCardImageUrl(st)} alt={st.styleName} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <div style={{
                       height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -322,7 +318,7 @@ export default function ProductCataloguePage({ mode = 'catalogue' }) {
                   <tr key={st._id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/product/${st._id}`)}>
                     <td>
                       {getCardImageUrl(st) ? (
-                        <img src={getCardImageUrl(st)} alt={st.styleCode} style={{ width: 40, height: 48, objectFit: 'cover', borderRadius: 4 }} />
+                        <img src={getCardImageUrl(st)} alt={st.styleCode} loading="lazy" style={{ width: 40, height: 48, objectFit: 'cover', borderRadius: 4 }} />
                       ) : (
                         <div style={{ width: 40, height: 48, background: '#EFECE5', borderRadius: 4, fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B9098' }}>N/A</div>
                       )}

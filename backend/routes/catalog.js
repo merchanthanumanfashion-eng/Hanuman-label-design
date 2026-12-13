@@ -7,6 +7,8 @@ const ProductImage = require('../models/ProductImage');
 const { authenticate, authorizeRoles, recordAudit } = require('../middleware/auth');
 
 const router = express.Router();
+const categoryCache = new Map();
+const CATEGORY_CACHE_TTL_MS = 10 * 60 * 1000;
 
 // GET /api/catalog/brands - Brand Universe with live stats
 router.get('/brands', authenticate, async (req, res) => {
@@ -64,6 +66,12 @@ router.get('/brands', authenticate, async (req, res) => {
 router.get('/categories', authenticate, async (req, res) => {
   try {
     const { brand } = req.query;
+    const cacheKey = brand ? String(brand).toUpperCase() : '__ALL__';
+    const cached = categoryCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CATEGORY_CACHE_TTL_MS) {
+      return res.json({ categories: cached.data });
+    }
+
     const match = brand ? { brand: new RegExp(`^${String(brand).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } : {};
 
     const categories = await ProductStyle.aggregate([
@@ -77,7 +85,21 @@ router.get('/categories', authenticate, async (req, res) => {
           subcategories: { $addToSet: '$subcategory' },
           colours: { $push: '$colours' },
           sizes: { $push: '$sizes' },
-          images: { $push: '$primaryImage' }
+          images: {
+            $push: {
+              $cond: [
+                { $ne: [{ $ifNull: ['$cloudinaryUrl', ''] }, ''] },
+                '$cloudinaryUrl',
+                {
+                  $cond: [
+                    { $ne: [{ $ifNull: ['$primaryImage', ''] }, ''] },
+                    '$primaryImage',
+                    '$$REMOVE'
+                  ]
+                }
+              ]
+            }
+          }
         }
       },
       { $sort: { styleCount: -1 } }
@@ -88,7 +110,7 @@ router.get('/categories', authenticate, async (req, res) => {
       (c.colours || []).forEach(arr => (arr || []).forEach(x => colourSet.add(x)));
       const sizeSet = new Set();
       (c.sizes || []).forEach(arr => (arr || []).forEach(x => sizeSet.add(x)));
-      const validImgs = (c.images || []).filter(Boolean).slice(0, 4);
+      const validImgs = (c.images || []).slice(0, 4);
 
       return {
         category: c._id || 'Unclassified',
@@ -102,6 +124,7 @@ router.get('/categories', authenticate, async (req, res) => {
       };
     });
 
+    categoryCache.set(cacheKey, { ts: Date.now(), data: formatted });
     res.json({ categories: formatted });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -172,7 +195,12 @@ router.get('/styles', authenticate, async (req, res) => {
     const sortObj = { [sort]: sortDir };
 
     const [styles, total] = await Promise.all([
-      ProductStyle.find(filter).sort(sortObj).skip((pageNum - 1) * limitNum).limit(limitNum).lean(),
+      ProductStyle.find(filter)
+        .select('styleId styleCode styleName brand articleType category subcategory primaryImage cloudinaryUrl hasImage status colours sizes mrpMin mrpMax skuCount labelTemplateCount')
+        .sort(sortObj)
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .lean(),
       ProductStyle.countDocuments(filter)
     ]);
 

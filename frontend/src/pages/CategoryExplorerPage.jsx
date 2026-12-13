@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import api from '../services/api';
+import api, { optimizeCloudinaryUrl } from '../services/api';
 
 export default function CategoryExplorerPage() {
   const [categories, setCategories] = useState([]);
@@ -62,7 +62,7 @@ export default function CategoryExplorerPage() {
               {cat.photos?.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                   {cat.photos.map((p, idx) => (
-                    <img key={idx} src={p} alt={cat.category} style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
+                    <img key={idx} src={optimizeCloudinaryUrl(p, 240)} alt={cat.category} loading="lazy" style={{ width: '100%', height: 68, objectFit: 'cover', borderRadius: 6 }} />
                   ))}
                 </div>
               )}

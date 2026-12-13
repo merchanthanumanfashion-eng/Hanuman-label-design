@@ -4,6 +4,7 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const cors = require('cors');
+const compression = require('compression');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const { Server } = require('socket.io');
@@ -54,6 +55,7 @@ app.use(helmet({
     }
   }
 }));
+app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -68,7 +70,11 @@ for (const d of [uploadsDir, logsDir, path.join(uploadsDir, 'prints'), path.join
 app.use('/uploads', express.static(uploadsDir));
 
 // API Routes
-app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'HANUMAN FASHION | THREADSTOCK' }));
+app.get('/api/health', (req, res) => res.json({
+  status: 'ok',
+  app: 'HANUMAN FASHION | THREADSTOCK',
+  region: process.env.RENDER_REGION || process.env.AWS_REGION || 'local'
+}));
 app.use('/api/auth', authRoutes);
 app.use('/api/catalog', catalogRoutes);
 app.use('/api/images', imagesRoutes);

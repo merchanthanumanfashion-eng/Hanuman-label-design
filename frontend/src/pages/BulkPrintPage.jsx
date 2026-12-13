@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, UploadCloud, Download, RefreshCw, XCircle, CheckCircle2, FileSpreadsheet } from 'lucide-react';
-import api, { resolveAssetUrl } from '../services/api';
+import api, { resolveAssetUrl, cachedGet } from '../services/api';
 
 const CATEGORIES = ['RK', 'SL', 'NS', 'JM', 'GR', 'OL'];
 const MONTHS = [
@@ -63,15 +63,15 @@ export default function BulkPrintPage() {
   };
 
   useEffect(() => {
-    api.get('/catalog/filters').then((r) => setBrands(r.data.brands || [])).catch(() => {});
+    cachedGet('/catalog/filters').then((data) => setBrands(data.brands || [])).catch(() => {});
     api.get('/labels/templates', { params: { limit: 30 } }).then((r) => {
       setTemplates(r.data.templates || []);
       const def = r.data.templates?.find((t) => t.isDefault) || r.data.templates?.[0];
       if (def) setTemplateId(def._id);
     }).catch(() => {});
-    api.get('/printers').then((r) => {
-      setPrinters(r.data.printers || []);
-      const def = r.data.printers?.find((p) => p.isDefault) || r.data.printers?.[0];
+    cachedGet('/printers').then((data) => {
+      setPrinters(data.printers || []);
+      const def = data.printers?.find((p) => p.isDefault) || data.printers?.[0];
       if (def) setPrinterId(def._id);
     }).catch(() => {});
     loadJobs();

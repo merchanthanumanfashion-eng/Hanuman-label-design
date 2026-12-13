@@ -12,7 +12,7 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import api, { resolveAssetUrl } from '../services/api';
+import api, { optimizeCloudinaryUrl } from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -583,8 +583,9 @@ export default function ProductImagesPage() {
                 <div key={im._id} className="card" style={{ overflow: 'hidden' }}>
                   <div style={{ height: 240, background: '#EFECE5' }}>
                     <img
-                      src={resolveAssetUrl(im.thumbnailUrl || im.urlPath)}
+                      src={optimizeCloudinaryUrl(im.thumbnailUrl || im.urlPath, 400)}
                       alt={im.originalFilename}
+                      loading="lazy"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   </div>

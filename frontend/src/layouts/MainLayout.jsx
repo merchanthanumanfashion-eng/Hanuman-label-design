@@ -5,7 +5,7 @@ import {
   Image as ImageIcon, Tag, Printer, UploadCloud, BarChart3,
   Settings, Search, Menu, LogOut, Camera, X, User, History
 } from 'lucide-react';
-import api from '../services/api';
+import api, { optimizeCloudinaryUrl } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
 const PRIMARY_NAV_ITEMS = [
@@ -219,7 +219,7 @@ export default function MainLayout() {
                         onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                       >
                         {(st.cloudinaryUrl || st.primaryImage) ? (
-                          <img src={st.cloudinaryUrl || st.primaryImage} alt={st.styleCode} style={{ width: 36, height: 42, objectFit: 'cover', borderRadius: 4 }} />
+                          <img src={optimizeCloudinaryUrl(st.cloudinaryUrl || st.primaryImage, 120)} alt={st.styleCode} loading="lazy" style={{ width: 36, height: 42, objectFit: 'cover', borderRadius: 4 }} />
                         ) : (
                           <div style={{ width: 36, height: 42, background: '#EFECE5', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#8B9098' }}>NO IMG</div>
                         )}
