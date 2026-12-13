@@ -20,6 +20,7 @@ const labelsRoutes = require('./routes/labels');
 const importsRoutes = require('./routes/imports');
 const reportsRoutes = require('./routes/reports');
 const printersRoutes = require('./routes/printers');
+const printAgentRoutes = require('./routes/printAgent');
 
 const app = express();
 const server = http.createServer(app);
@@ -75,6 +76,7 @@ app.use('/api/labels', labelsRoutes);
 app.use('/api/imports', importsRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/printers', printersRoutes);
+app.use('/api/print-agent', printAgentRoutes);
 
 // Serve built React app in production
 const frontendDist = path.resolve(__dirname, '../frontend/dist');

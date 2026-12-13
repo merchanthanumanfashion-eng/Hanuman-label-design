@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Globe, Layers, Grid, Shirt, Barcode,
   Image as ImageIcon, Tag, Printer, UploadCloud, BarChart3,
-  Settings, Search, Menu, LogOut, Camera, X, User
+  Settings, Search, Menu, LogOut, Camera, X, User, History
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,7 +14,8 @@ const PRIMARY_NAV_ITEMS = [
   { to: '/styles', label: 'Style Explorer', icon: Shirt },
   { to: '/skus', label: 'SKU Explorer', icon: Barcode },
   { to: '/label-studio', label: 'Label Studio', icon: Tag },
-  { to: '/bulk-print', label: 'Bulk Label Printing', icon: Printer }
+  { to: '/bulk-print', label: 'Bulk Label Printing', icon: Printer },
+  { to: '/print-history', label: 'Print History', icon: History }
 ];
 
 const ADMIN_NAV_ITEMS = [

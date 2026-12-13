@@ -2,17 +2,20 @@
 node_modules/
 backend/node_modules/
 frontend/node_modules/
+print-agent/node_modules/
 
 # Environment & secrets
 .env
 backend/.env
 frontend/.env
+print-agent/.env
 
 # Local database, logs, uploads, and build outputs
 backend/.mongodb_data/
 backend/backups/
 backend/data/
 backend/logs/
+print-agent/logs/
 backups/
 data/
 reports/

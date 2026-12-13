@@ -12,6 +12,7 @@ import SkuExplorerPage from './pages/SkuExplorerPage';
 import ProductImagesPage from './pages/ProductImagesPage';
 import LabelStudioPage from './pages/LabelStudioPage';
 import BulkPrintPage from './pages/BulkPrintPage';
+import PrintHistoryPage from './pages/PrintHistoryPage';
 import ImportCentrePage from './pages/ImportCentrePage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="images" element={<AdminRoute><ProductImagesPage /></AdminRoute>} />
             <Route path="label-studio" element={<LabelStudioPage />} />
             <Route path="bulk-print" element={<BulkPrintPage />} />
+            <Route path="print-history" element={<PrintHistoryPage />} />
             <Route path="import-centre" element={<AdminRoute><ImportCentrePage /></AdminRoute>} />
             <Route path="reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
             <Route path="settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />

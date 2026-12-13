@@ -8,6 +8,7 @@ const XLSX = require('xlsx');
 const LabelTemplate = require('../models/LabelTemplate');
 const LotConfig = require('../models/LotConfig');
 const PrintJob = require('../models/PrintJob');
+const AgentPrintJob = require('../models/AgentPrintJob');
 const PrinterConfig = require('../models/PrinterConfig');
 const Sku = require('../models/Sku');
 const { authenticate, authorizeRoles, recordAudit } = require('../middleware/auth');
@@ -436,39 +437,36 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
     fs.writeFileSync(tsplPath, tsplBuffer);
 
     let directPrintResult = null;
+    let agentJob = null;
     if (directPrint) {
-      const sysPrinters = await listSystemPrinters();
-      let targetPrinter = sysPrinters.find((p) => p.Name === systemPrinterName);
-      if (!targetPrinter || /^WSD-/i.test(String(targetPrinter.PortName || ''))) {
-        targetPrinter = sysPrinters.find(
-          (p) => /TVSE|TSC|TSPL|ZENPERT/i.test(p.Name || p.DriverName) && /^\d{1,3}(\.\d{1,3}){3}$|^USB/i.test(String(p.PortName || '').trim())
-        ) || targetPrinter;
-      }
-      if (!targetPrinter) {
-        return res.status(400).json({ error: `Windows printer not found: ${systemPrinterName || 'None'}` });
-      }
+      const firstItem = printableItems[0];
+      const baseName = firstItem?.skuCode || template.templateName || 'Label';
+      const labelName = printableItems.length > 1
+        ? `${baseName} (+${printableItems.length - 1} more)`
+        : baseName;
 
-      if (tsplRawPrint || darknessTest) {
-        await sendRawToWindowsPrinter(targetPrinter.Name, tsplBuffer);
-      } else {
-        const pngPaths = [];
-        for (let i = 0; i < printableItems.length; i++) {
-          const it = printableItems[i];
-          const pngPath = path.resolve(__dirname, '../uploads/prints', `${jobNumber}_${i}.png`);
-          await generateLabelPng(it, template, pngPath, { rotate180, labelCode, code13: cleanCode13, lotNumber: cleanLotNumber });
-          const itemQty = Math.max(1, Number(it.quantity) || 1);
-          for (let q = 0; q < itemQty; q++) {
-            pngPaths.push(pngPath);
-          }
-        }
-        await printImagesViaWindowsDriver(targetPrinter.Name, pngPaths, {
-          widthMm: template.labelWidthMm || 70,
-          heightMm: template.labelHeightMm || 50,
-          copies: copyCount,
-          rotate180
-        });
-      }
-      directPrintResult = { sent: true, printer: targetPrinter.Name, port: targetPrinter.PortName };
+      const createdAgentJob = await AgentPrintJob.create({
+        tspl: tsplBuffer.toString('latin1'),
+        copies: copyCount,
+        labelName,
+        status: 'pending',
+        errorMessage: '',
+        createdAt: new Date(),
+        printedAt: null,
+        createdBy: req.user?.username || 'system'
+      });
+
+      agentJob = {
+        _id: createdAgentJob._id,
+        copies: createdAgentJob.copies,
+        labelName: createdAgentJob.labelName,
+        status: createdAgentJob.status,
+        errorMessage: createdAgentJob.errorMessage,
+        createdAt: createdAgentJob.createdAt,
+        printedAt: createdAgentJob.printedAt,
+        createdBy: createdAgentJob.createdBy
+      };
+      directPrintResult = { queued: true, jobId: createdAgentJob._id, status: 'pending' };
     }
 
     job.status = 'completed';
@@ -493,6 +491,7 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
 
     res.status(201).json({
       job,
+      agentJob,
       tsplDownloadUrl: `/uploads/prints/${tsplFilename}`,
       directPrintResult
     });

@@ -224,6 +224,8 @@ export default function LabelStudioPage() {
   const [printerId, setPrinterId] = useState('');
   const [printerPosition, setPrinterPosition] = useState('TVSE ILP 5210 (TSPL)');
   const [outputFormat, setOutputFormat] = useState('Printer Commands');
+  const [agentStatus, setAgentStatus] = useState({ online: false, lastSeen: null });
+  const [activeAgentJob, setActiveAgentJob] = useState(null);
   const [darkness, setDarkness] = useState(20);
   const [speed, setSpeed] = useState(15);
   const [savingPrinter, setSavingPrinter] = useState(false);
@@ -367,7 +369,42 @@ export default function LabelStudioPage() {
         if (r.data.lastLotNumber) setLotNumber(r.data.lastLotNumber);
       })
       .catch(() => { });
+
+    const fetchAgentStatus = () => {
+      api.get('/print-agent/status')
+        .then((r) => setAgentStatus(r.data || { online: false, lastSeen: null }))
+        .catch(() => {});
+    };
+    fetchAgentStatus();
+    const agentTimer = setInterval(fetchAgentStatus, 15000);
+    return () => clearInterval(agentTimer);
   }, []);
+
+  useEffect(() => {
+    if (!activeAgentJob?._id) return;
+    if (activeAgentJob.status === 'printed' || activeAgentJob.status === 'failed') return;
+
+    const timer = setInterval(async () => {
+      try {
+        const res = await api.get(`/print-agent/jobs/${activeAgentJob._id}`);
+        const job = res.data?.job;
+        if (!job) return;
+        setActiveAgentJob(job);
+        if (job.status === 'printing') {
+          setStatusMsg({ type: 'success', text: `Printing "${job.labelName}" on TVSE ILP 5210 (TSPL)...` });
+        } else if (job.status === 'printed') {
+          setStatusMsg({ type: 'success', text: `Printed "${job.labelName}" ✅` });
+          sessionStorage.removeItem('labelStudioBulkQueue');
+        } else if (job.status === 'failed') {
+          setStatusMsg({ type: 'error', text: `Failed ❌: ${job.errorMessage || 'Printer error'}` });
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 1500);
+
+    return () => clearInterval(timer);
+  }, [activeAgentJob?._id, activeAgentJob?.status]);
 
   useEffect(() => {
     if (!manualLotEdit && lotDate && selectedLNumber) {
@@ -734,14 +771,22 @@ export default function LabelStudioPage() {
           text: `Saved TSPL file for ${job.totalLabels} label(s).`
         });
         const link = document.createElement('a');
-        link.href = res.data.tsplDownloadUrl;
+        link.href = resolveAssetUrl(res.data.tsplDownloadUrl);
         link.download = `${job.jobNumber}.prn`;
         link.click();
       } else if (printTarget === 'direct_driver') {
-        setStatusMsg({
-          type: 'success',
-          text: `Sent ${job.totalLabels} label(s) directly to Windows Printer "${systemPrinterName}"!`
-        });
+        if (res.data.agentJob) {
+          setActiveAgentJob(res.data.agentJob);
+          setStatusMsg({
+            type: 'success',
+            text: `Waiting for office printer... (${res.data.agentJob.labelName})`
+          });
+        } else {
+          setStatusMsg({
+            type: 'success',
+            text: `Queued ${job.totalLabels} label(s) for office printer!`
+          });
+        }
       } else if (printTarget === 'browser_dialog') {
         setStatusMsg({
           type: 'success',
@@ -1060,6 +1105,9 @@ export default function LabelStudioPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className={`badge ${agentStatus.online ? 'badge-success' : 'badge-danger'}`}>
+            Printer Agent: {agentStatus.online ? 'Online' : 'Offline'}
+          </span>
           <button className="btn btn-outline btn-sm" onClick={applyCompact70x50}>
             Compact 70×50mm Layout
           </button>
