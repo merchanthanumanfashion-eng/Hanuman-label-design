@@ -102,13 +102,27 @@ function sendTsplOverTcp(ip, port, tsplStr) {
   });
 }
 
+async function connectWithRetry(client) {
+  while (true) {
+    try {
+      await client.connect();
+      return;
+    } catch (err) {
+      log('ERROR', `MongoDB connect failed (${err.message}). Retrying in 5s...`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
 async function start() {
   cleanupOldLogs();
   const client = new MongoClient(MONGODB_URI, {
-    serverSelectionTimeoutMS: 10000
+    serverSelectionTimeoutMS: 10000,
+    retryWrites: true,
+    retryReads: true
   });
 
-  await client.connect();
+  await connectWithRetry(client);
   const db = client.db();
   const printJobs = db.collection('printJobs');
   const printAgents = db.collection('printAgents');
@@ -202,6 +216,12 @@ async function start() {
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('unhandledRejection', (err) => {
+    log('ERROR', `Unhandled rejection: ${err?.message || err}`);
+  });
+  process.on('uncaughtException', (err) => {
+    log('ERROR', `Uncaught exception: ${err?.message || err}`);
+  });
 }
 
 start().catch((err) => {
