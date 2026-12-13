@@ -30,7 +30,7 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 
 const HERO_BG_URL =
   'https://res.cloudinary.com/dordxhzd/image/upload/v1796715467/brand_universe/hanuman_fashion.jpg';
@@ -656,7 +656,7 @@ export default function OverviewPage() {
                     </div>
                   </div>
                   {pj.pdfUrl && (
-                    <a href={pj.pdfUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">
+                    <a href={resolveAssetUrl(pj.pdfUrl)} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">
                       <Printer size={12} /> PDF
                     </a>
                   )}

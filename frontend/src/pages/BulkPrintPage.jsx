@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, UploadCloud, Download, RefreshCw, XCircle, CheckCircle2, FileSpreadsheet } from 'lucide-react';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 
 const CATEGORIES = ['RK', 'SL', 'NS', 'JM', 'GR', 'OL'];
 const MONTHS = [
@@ -560,7 +560,7 @@ export default function BulkPrintPage() {
                     <td>
                       <div style={{ display: 'flex', gap: 6 }}>
                         {pj.pdfUrl && (
-                          <a href={pj.pdfUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">PDF</a>
+                          <a href={resolveAssetUrl(pj.pdfUrl)} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">PDF</a>
                         )}
                         <button
                           className="btn btn-sm btn-outline"

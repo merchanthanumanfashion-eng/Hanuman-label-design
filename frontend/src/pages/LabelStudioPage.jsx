@@ -5,7 +5,7 @@ import {
   AlertTriangle, Eye, Sliders, HelpCircle, X, RotateCw,
   GripVertical, Undo2, Redo2, Copy, ClipboardPaste, Edit2, Pause
 } from 'lucide-react';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 import BarcodeCanvas from '../components/BarcodeCanvas';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -749,7 +749,7 @@ export default function LabelStudioPage() {
           type: 'success',
           text: `PDF generated for ${job.totalLabels} label(s).`
         });
-        window.open(job.pdfUrl, '_blank');
+        window.open(resolveAssetUrl(job.pdfUrl), '_blank');
       }
 
       if (updateDataAfterPrint && !isTest && sampleSku) {

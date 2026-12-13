@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, Tag } from 'lucide-react';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 
 export default function SkuExplorerPage() {
@@ -42,7 +42,7 @@ export default function SkuExplorerPage() {
   const quickPrint = async (sku) => {
     try {
       const res = await api.post('/labels/print', { items: [{ skuRef: sku._id, quantity: 1 }] });
-      if (res.data.job?.pdfUrl) window.open(res.data.job.pdfUrl, '_blank');
+      if (res.data.job?.pdfUrl) window.open(resolveAssetUrl(res.data.job.pdfUrl), '_blank');
     } catch (err) {
       alert(err.response?.data?.error || 'Print failed');
     }

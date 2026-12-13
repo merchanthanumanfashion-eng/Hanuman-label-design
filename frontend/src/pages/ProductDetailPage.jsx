@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Printer, Tag, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 import ColourSwatch from '../components/ColourSwatch';
 import BarcodeCanvas from '../components/BarcodeCanvas';
 
@@ -113,7 +113,7 @@ export default function ProductDetailPage() {
       });
       setPrintMsg(`Print job ${res.data.job.jobNumber} generated!`);
       if (res.data.job.pdfUrl) {
-        window.open(res.data.job.pdfUrl, '_blank');
+        window.open(resolveAssetUrl(res.data.job.pdfUrl), '_blank');
       }
     } catch (err) {
       setPrintMsg(err.response?.data?.error || 'Print failed');
