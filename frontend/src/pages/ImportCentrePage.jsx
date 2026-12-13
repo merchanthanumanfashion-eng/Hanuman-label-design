@@ -15,7 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
-import api, { BACKEND_URL } from '../services/api';
+import api, { BACKEND_URL, resolveAssetUrl } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import ColourSwatch from '../components/ColourSwatch';
 
@@ -447,10 +447,10 @@ export default function ImportCentrePage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {activeMaster && (
               <>
-                <a href={`/api/imports/jobs/${activeMaster.jobId}/report?token=${token}`} className="btn btn-outline btn-sm">
+                <a href={resolveAssetUrl(`/api/imports/jobs/${activeMaster.jobId}/report?token=${token}`)} className="btn btn-outline btn-sm">
                   <Download size={13} /> JSON Report
                 </a>
-                <a href={`/api/imports/jobs/${activeMaster.jobId}/report?format=csv&token=${token}`} className="btn btn-outline btn-sm">
+                <a href={resolveAssetUrl(`/api/imports/jobs/${activeMaster.jobId}/report?format=csv&token=${token}`)} className="btn btn-outline btn-sm">
                   <Download size={13} /> Error CSV
                 </a>
               </>
@@ -709,7 +709,7 @@ export default function ImportCentrePage() {
                   <td style={{ color: '#991B1B', fontWeight: 600 }}>{j.summary?.failedImports || 0}</td>
                   <td>{j.triggeredBy}</td>
                   <td>
-                    <a href={`/api/imports/jobs/${j.jobId}/report?format=csv&token=${token}`} className="btn btn-sm btn-outline">
+                    <a href={resolveAssetUrl(`/api/imports/jobs/${j.jobId}/report?format=csv&token=${token}`)} className="btn btn-sm btn-outline">
                       <Download size={12} /> CSV
                     </a>
                   </td>

@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Filter,
 } from 'lucide-react';
-import api from '../services/api';
+import api, { resolveAssetUrl } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import ColourSwatch from '../components/ColourSwatch';
 
@@ -413,14 +413,14 @@ export default function ReportsPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <a href={`/api/reports/export/excel?token=${token}`} className="btn btn-outline">
+          <a href={resolveAssetUrl(`/api/reports/export/excel?token=${token}`)} className="btn btn-outline">
             <Download size={15} /> Export Excel
           </a>
-          <a href={`/api/reports/export/pdf?token=${token}`} className="btn btn-primary">
+          <a href={resolveAssetUrl(`/api/reports/export/pdf?token=${token}`)} className="btn btn-primary">
             <Download size={15} /> Export PDF
           </a>
           {user?.role === 'admin' && (
-            <a href={`/api/reports/backup?token=${token}`} className="btn btn-outline">
+            <a href={resolveAssetUrl(`/api/reports/backup?token=${token}`)} className="btn btn-outline">
               <Database size={15} /> JSON Backup
             </a>
           )}

@@ -250,7 +250,7 @@ export default function BulkPrintPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 10 }}>
-          <a href={`/api/labels/bulk-excel-template?token=${localStorage.getItem('threadstock_token')}`} className="btn btn-outline btn-sm">
+          <a href={resolveAssetUrl(`/api/labels/bulk-excel-template?token=${localStorage.getItem('threadstock_token')}`)} className="btn btn-outline btn-sm">
             <Download size={14} /> Excel Template
           </a>
           <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>

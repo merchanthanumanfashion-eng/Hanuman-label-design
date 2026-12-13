@@ -1056,7 +1056,7 @@ export default function LabelStudioPage() {
             <Eye size={14} /> Print Preview
           </button>
           {activeTpl?.lsdxStoredPath && (
-            <a href={`/api/labels/templates/${activeTpl._id}/download-lsdx?token=${localStorage.getItem('threadstock_token')}`} className="btn btn-outline btn-sm">
+            <a href={resolveAssetUrl(`/api/labels/templates/${activeTpl._id}/download-lsdx?token=${localStorage.getItem('threadstock_token')}`)} className="btn btn-outline btn-sm">
               <Download size={14} /> .LSDX
             </a>
           )}
