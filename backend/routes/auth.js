@@ -18,13 +18,21 @@ router.post('/login', async (req, res) => {
       $or: [{ username: username.toLowerCase().trim() }, { email: username.toLowerCase().trim() }]
     });
 
-    if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'Invalid credentials or inactive account' });
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     const valid = await user.comparePassword(password);
     if (!valid) {
       return res.status(401).json({ error: 'Invalid credentials' });
+    }
+
+    if (user.approvalStatus === 'pending') {
+      return res.status(403).json({ error: 'Your account is waiting for admin approval.' });
+    }
+
+    if (user.approvalStatus === 'rejected' || !user.isActive) {
+      return res.status(403).json({ error: 'This account is not active. Please contact your admin.' });
     }
 
     user.lastLogin = new Date();
@@ -75,61 +83,31 @@ router.post('/register', async (req, res) => {
       }
       return res.status(409).json({ error: `Email "${cleanEmail}" is already registered. Please sign in.` });
     }
-    const assignedRole = role === 'admin' ? 'admin' : 'operator';
+    const requestedRole = role === 'admin' ? 'admin' : 'operator';
     const passwordHash = await bcrypt.hash(password, 10);
     const created = await User.create({
       username: cleanUsername,
       email: cleanEmail,
       passwordHash,
       fullName: String(fullName).trim(),
-      role: assignedRole,
-      lastLogin: new Date()
+      role: 'operator',
+      requestedRole,
+      approvalStatus: 'pending',
+      isActive: false
     });
-    const token = jwt.sign(
-      { id: created._id, username: created.username, role: created.role, fullName: created.fullName },
-      JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
-    await recordAudit({ user: { id: created._id, username: created.username, role: created.role }, ip: req.ip }, 'REGISTER', 'User', created._id);
+    await recordAudit({ user: { id: created._id, username: created.username, role: created.role }, ip: req.ip }, 'REGISTER_PENDING', 'User', created._id, { requestedRole });
     res.status(201).json({
-      token,
-      user: {
-        id: created._id,
-        username: created.username,
-        email: created.email,
-        fullName: created.fullName,
-        role: created.role
-      }
+      pending: true,
+      message: 'Request sent. You can sign in after an admin approves your account.'
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// POST /api/auth/reset-password
-router.post('/reset-password', async (req, res) => {
-  try {
-    const { username, email, newPassword } = req.body;
-    if (!username || !email || !newPassword) {
-      return res.status(400).json({ error: 'Username, email, and new password are required' });
-    }
-    if (String(newPassword).length < 6) {
-      return res.status(400).json({ error: 'New password must be at least 6 characters' });
-    }
-    const user = await User.findOne({
-      username: String(username).toLowerCase().trim(),
-      email: String(email).toLowerCase().trim()
-    });
-    if (!user || !user.isActive) {
-      return res.status(404).json({ error: 'No active account found matching that username and email' });
-    }
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
-    await user.save();
-    await recordAudit({ user: { id: user._id, username: user.username, role: user.role }, ip: req.ip }, 'RESET_PASSWORD', 'User', user._id);
-    res.json({ message: 'Password reset successfully. You can now sign in.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+// POST /api/auth/reset-password (disabled)
+router.post('/reset-password', (req, res) => {
+  return res.status(403).json({ error: 'Please ask your admin to set a new password for you.' });
 });
 
 // GET /api/auth/me
@@ -176,18 +154,51 @@ router.post('/users', authenticate, authorizeRoles('admin'), async (req, res) =>
 // PATCH /api/auth/users/:id (Admin only)
 router.patch('/users/:id', authenticate, authorizeRoles('admin'), async (req, res) => {
   try {
-    const { role, isActive, fullName, password } = req.body;
+    const { role, isActive, fullName, password, approvalStatus } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const isSelf = String(user._id) === String(req.user.id);
+    if (isSelf) {
+      if (isActive === false || approvalStatus === 'rejected' || (role && role !== user.role)) {
+        return res.status(400).json({ error: 'You cannot disable, reject, or change the role of your own account.' });
+      }
+    }
+
+    if (password !== undefined && password !== '') {
+      if (String(password).length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters' });
+      }
+      user.passwordHash = await bcrypt.hash(password, 10);
+    }
 
     if (role && ['admin', 'operator', 'readonly'].includes(role)) user.role = role;
     if (typeof isActive === 'boolean') user.isActive = isActive;
     if (fullName) user.fullName = fullName;
-    if (password) user.passwordHash = await bcrypt.hash(password, 10);
+    if (approvalStatus && ['pending', 'approved', 'rejected'].includes(approvalStatus)) {
+      user.approvalStatus = approvalStatus;
+      if (approvalStatus === 'approved') user.isActive = true;
+      if (approvalStatus === 'rejected') user.isActive = false;
+    }
 
     await user.save();
-    await recordAudit(req, 'UPDATE_USER', 'User', user._id, { role: user.role, isActive: user.isActive });
-    res.json({ user: { id: user._id, username: user.username, email: user.email, fullName: user.fullName, role: user.role, isActive: user.isActive } });
+    await recordAudit(req, 'UPDATE_USER', 'User', user._id, {
+      role: user.role,
+      isActive: user.isActive,
+      approvalStatus: user.approvalStatus
+    });
+    res.json({
+      user: {
+        id: user._id,
+        username: user.username,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+        requestedRole: user.requestedRole,
+        approvalStatus: user.approvalStatus,
+        isActive: user.isActive
+      }
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

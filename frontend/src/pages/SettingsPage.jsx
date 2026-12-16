@@ -36,6 +36,29 @@ export default function SettingsPage() {
     }
   };
 
+  const updateUserAccount = async (id, patch) => {
+    try {
+      await api.patch(`/auth/users/${id}`, patch);
+      loadAll();
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to update user');
+    }
+  };
+
+  const handleSetPassword = async (u) => {
+    const newPassword = window.prompt(`Enter a new password for ${u.username} (min 6 characters):`);
+    if (newPassword === null) return;
+    if (newPassword.length < 6) {
+      alert('New password must be at least 6 characters.');
+      return;
+    }
+    await updateUserAccount(u._id, { password: newPassword });
+  };
+
+  const pendingUsers = users.filter((u) => u.approvalStatus === 'pending');
+  const managedUsers = users.filter((u) => u.approvalStatus !== 'pending');
+  const currentUserId = String(user?.id || user?._id || '');
+
   return (
     <div>
       <div className="editorial-header">
@@ -120,6 +143,81 @@ export default function SettingsPage() {
       {/* User Management (Admin) */}
       {user?.role === 'admin' && (
         <>
+          {/* Waiting for Approval */}
+          <div className="card card-pad" style={{ marginBottom: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Users size={17} />
+                <h3 style={{ fontSize: 16, fontWeight: 700 }}>Waiting for Approval</h3>
+              </div>
+              <span className="badge badge-warning">{pendingUsers.length} Pending</span>
+            </div>
+
+            {pendingUsers.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No accounts waiting for approval.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Username</th>
+                      <th>Full Name</th>
+                      <th>Email</th>
+                      <th>Requested Role</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingUsers.map((u) => (
+                      <tr key={u._id}>
+                        <td className="mono" style={{ fontWeight: 600 }}>{u.username}</td>
+                        <td>{u.fullName}</td>
+                        <td>{u.email}</td>
+                        <td><span className="badge badge-blue">{u.requestedRole || 'operator'}</span></td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() => updateUserAccount(u._id, { role: 'operator', approvalStatus: 'approved' })}
+                            >
+                              Approve as User
+                            </button>
+                            {u.requestedRole === 'admin' && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-blue"
+                                onClick={() => {
+                                  if (window.confirm(`Approve ${u.username} as Admin?`)) {
+                                    updateUserAccount(u._id, { role: 'admin', approvalStatus: 'approved' });
+                                  }
+                                }}
+                              >
+                                Approve as Admin
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ color: 'var(--status-danger)' }}
+                              onClick={() => {
+                                if (window.confirm(`Reject ${u.username}?`)) {
+                                  updateUserAccount(u._id, { approvalStatus: 'rejected' });
+                                }
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           <div className="card card-pad" style={{ marginBottom: 24 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
               <Users size={17} />
@@ -148,18 +246,53 @@ export default function SettingsPage() {
                     <th>Email</th>
                     <th>Role</th>
                     <th>Status</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
-                    <tr key={u._id}>
-                      <td className="mono" style={{ fontWeight: 600 }}>{u.username}</td>
-                      <td>{u.fullName}</td>
-                      <td>{u.email}</td>
-                      <td><span className="badge badge-blue">{u.role}</span></td>
-                      <td><span className={`badge ${u.isActive ? 'badge-success' : 'badge-danger'}`}>{u.isActive ? 'Active' : 'Disabled'}</span></td>
-                    </tr>
-                  ))}
+                  {managedUsers.map((u) => {
+                    const isSelf = String(u._id) === currentUserId;
+                    return (
+                      <tr key={u._id}>
+                        <td className="mono" style={{ fontWeight: 600 }}>{u.username}</td>
+                        <td>{u.fullName}</td>
+                        <td>{u.email}</td>
+                        <td><span className="badge badge-blue">{u.role}</span></td>
+                        <td><span className={`badge ${u.isActive ? 'badge-success' : 'badge-danger'}`}>{u.isActive ? 'Active' : 'Disabled'}</span></td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              onClick={() => handleSetPassword(u)}
+                            >
+                              Set Password
+                            </button>
+                            {u.isActive ? (
+                              !isSelf && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline"
+                                  style={{ color: 'var(--status-danger)' }}
+                                  onClick={() => updateUserAccount(u._id, { isActive: false })}
+                                >
+                                  Disable
+                                </button>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => updateUserAccount(u._id, { isActive: true, approvalStatus: 'approved' })}
+                              >
+                                Enable
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

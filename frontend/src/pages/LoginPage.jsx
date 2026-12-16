@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Unlock, ArrowRight, UserPlus, KeyRound } from 'lucide-react';
-import api from '../services/api';
+import { Lock, Unlock, ArrowRight, UserPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function LoginPage() {
   const { login, register, logout } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [accountType, setAccountType] = useState('user'); // 'user' | 'admin'
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -59,22 +58,7 @@ export default function LoginPage() {
           password,
           role: accountType === 'admin' ? 'admin' : 'operator'
         });
-        setSuccess(`${accountType === 'admin' ? 'Admin' : 'User'} account created successfully. Please sign in.`);
-        setMode('login');
-        setPassword('');
-        setConfirmPassword('');
-      } else if (mode === 'reset') {
-        if (password !== confirmPassword) {
-          setError('Passwords do not match');
-          setLoading(false);
-          return;
-        }
-        const res = await api.post('/auth/reset-password', {
-          username,
-          email,
-          newPassword: password
-        });
-        setSuccess(res.data?.message || 'Password reset successfully. Please sign in.');
+        setSuccess('Request sent. You can sign in after the admin approves your account.');
         setMode('login');
         setPassword('');
         setConfirmPassword('');
@@ -94,8 +78,7 @@ export default function LoginPage() {
 
   const titles = {
     login: { heading: 'Sign In', sub: 'Authenticate to access product intelligence and label printing.' },
-    register: { heading: 'Register', sub: 'Create a new workspace account.' },
-    reset: { heading: 'Reset Password', sub: 'Verify your username and email to set a new password.' }
+    register: { heading: 'Register', sub: 'Create a new workspace account.' }
   };
 
   return (
@@ -166,27 +149,25 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {mode !== 'reset' && (
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Account Type</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${accountType === 'user' ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => setAccountType('user')}
-                  >
-                    User
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${accountType === 'admin' ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => setAccountType('admin')}
-                  >
-                    Admin
-                  </button>
-                </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Account Type</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${accountType === 'user' ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setAccountType('user')}
+                >
+                  User
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${accountType === 'admin' ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setAccountType('admin')}
+                >
+                  Admin
+                </button>
               </div>
-            )}
+            </div>
 
             {mode === 'register' && (
               <div>
@@ -300,21 +281,21 @@ export default function LoginPage() {
                 <>
                   {mode === 'login' && <>Enter Threadstock <ArrowRight size={15} /></>}
                   {mode === 'register' && <>Create Account <ArrowRight size={15} /></>}
-                  {mode === 'reset' && <>Update Password <ArrowRight size={15} /></>}
                 </>
               )}
             </button>
           </form>
 
-          <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {mode === 'login' && (
+            <div style={{ marginTop: 14, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Forgot your password? Ask your admin to set a new one.
+            </div>
+          )}
+
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {mode !== 'login' && (
               <button type="button" className="btn btn-outline btn-sm" onClick={() => switchMode('login')}>
                 Back to Sign In
-              </button>
-            )}
-            {mode !== 'reset' && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => switchMode('reset')}>
-                <KeyRound size={13} /> Reset Password
               </button>
             )}
             {mode !== 'register' && (
