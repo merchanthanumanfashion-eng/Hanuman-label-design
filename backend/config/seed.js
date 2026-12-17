@@ -42,8 +42,8 @@ async function seedDefaults() {
         resolutionDpi: 203,
         widthMm: 70,
         heightMm: 50,
-        darkness: 20,
-        speed: 15,
+        darkness: 18,
+        speed: 8,
         gapMm: 3,
         isDefault: true
       },
@@ -54,8 +54,8 @@ async function seedDefaults() {
         resolutionDpi: 203,
         widthMm: 70,
         heightMm: 50,
-        darkness: 20,
-        speed: 15,
+        darkness: 18,
+        speed: 8,
         gapMm: 3,
         isDefault: false
       }

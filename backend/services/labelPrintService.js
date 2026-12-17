@@ -3,8 +3,41 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 const { generateBarcodePng, validateBarcodeValue } = require('./barcodeService');
+const { layoutColourValue, applyColourLayoutShift } = require('../../shared/colourLabelFit.mjs');
 
 const MM_TO_PT = 72 / 25.4;
+const ARIAL_BOLD_TTF = 'C:/Windows/Fonts/arialbd.ttf';
+
+function computeItemColourFit(item, rawElements, template, printerConfig, options = {}) {
+  const elements = Array.isArray(rawElements) ? rawElements : [];
+  const colEl = elements.find((el) => el && el.id === 'val-col');
+  const rawColourText = colEl
+    ? resolveFieldText(colEl.text, item, options)
+    : `: ${formatCompleteVan(item)}`;
+  return layoutColourValue({
+    elements,
+    colourText: rawColourText,
+    dpi: options.dpi || printerConfig?.resolutionDpi || 203,
+    widthMm: template?.labelWidthMm || printerConfig?.widthMm || 70,
+    heightMm: template?.labelHeightMm || printerConfig?.heightMm || 50
+  });
+}
+
+function validateItemsColourFit(items, template, printerConfig, options = {}) {
+  const rawElements = (template?.elements && template.elements.length > 0)
+    ? template.elements
+    : APPROVED_LABEL_ELEMENTS;
+  const elements = rawElements.filter((el) => el.type !== 'qrcode');
+  const errors = [];
+  for (const item of items || []) {
+    const fit = computeItemColourFit(item, elements, template, printerConfig, options);
+    if (fit.overflow) {
+      const skuLabel = item?.skuCode || item?.sellerSkuCode || item?.skuId || 'SKU';
+      errors.push(`${skuLabel}: ${fit.error}`);
+    }
+  }
+  return errors;
+}
 
 function formatCompleteVan(skuData) {
   const raw = String(skuData?.van || skuData?.sellerSkuCode || '').trim();
@@ -172,6 +205,14 @@ async function generateLabelsPdf(items, template, printerConfig, outputPath, opt
     margin: 0,
     autoFirstPage: false
   });
+  const hasArialBold = fs.existsSync(ARIAL_BOLD_TTF);
+  if (hasArialBold) {
+    try {
+      doc.registerFont('Arial-Bold', ARIAL_BOLD_TTF);
+    } catch {
+      // fallback to Helvetica-Bold
+    }
+  }
 
   const stream = fs.createWriteStream(outputPath);
   doc.pipe(stream);
@@ -186,9 +227,15 @@ async function generateLabelsPdf(items, template, printerConfig, outputPath, opt
   const scaleY = pageHeightPt / 250;
 
   for (const item of items) {
+    const colourFit = computeItemColourFit(item, elements, template, printerConfig, options);
+    if (colourFit.overflow) {
+      throw new Error(`${item?.skuCode || 'SKU'}: ${colourFit.error}`);
+    }
+    const effectiveElements = applyColourLayoutShift(elements, colourFit);
+
     const qty = Math.max(1, Math.min(500, (Number(item.quantity) || 1) * copies));
     const imgBuffers = {};
-    for (const el of elements) {
+    for (const el of effectiveElements) {
       if (el.type === 'barcode') {
         const bcVal = resolveFieldText(el.text || '{{barcodeValue}}', item, options);
         const bcType = el.barcodeType || item.barcodeType || 'CODE128';
@@ -216,7 +263,7 @@ async function generateLabelsPdf(items, template, printerConfig, outputPath, opt
       // Clean white background (no outer label border)
       doc.rect(0, 0, pageWidthPt, pageHeightPt).fill('#FFFFFF');
 
-      for (const el of elements) {
+      for (const el of effectiveElements) {
         const x = (Number(el.x) || 8) * scaleX;
         const y = (Number(el.y) || 8) * scaleY;
         const w = (Number(el.width) || 160) * scaleX;
@@ -241,10 +288,43 @@ async function generateLabelsPdf(items, template, printerConfig, outputPath, opt
           }
         } else if (el.type === 'line') {
           doc.moveTo(x, y).lineTo(x + w, y).lineWidth(0.7).stroke(el.color || '#000000');
+        } else if (el.id === 'val-col') {
+          const basePdfSize = Math.max(3.6, (Number(el.fontSize) || 12.5) * scaleY * 0.92);
+          const fitPdfSize = Math.max(3.6, colourFit.fontSizeUnits * scaleY * 0.92);
+          const colFontName = hasArialBold ? 'Arial-Bold' : 'Helvetica-Bold';
+          const prefixW = colourFit.prefixText ? (colourFit.valueStartX - colourFit.colX) * scaleX : 0;
+          const valX = x + prefixW;
+          const maxLineW = Math.max(20, (colourFit.rightBorderX - colourFit.valueStartX) * scaleX);
+          if (colourFit.prefixText) {
+            doc.font(colFontName)
+              .fontSize(basePdfSize)
+              .fillColor(el.color || '#000000')
+              .text(colourFit.prefixText, x, y, { width: prefixW + 4, lineBreak: false });
+          }
+          colourFit.lines.forEach((lineText, idx) => {
+            const lineY = idx === 0 ? y : y + colourFit.lineStepUnits * scaleY;
+            doc.font(colFontName)
+              .fontSize(fitPdfSize)
+              .fillColor(el.color || '#000000')
+              .text(lineText, valX, lineY, {
+                width: maxLineW + 4,
+                align: 'left',
+                lineBreak: false
+              });
+          });
         } else {
           const text = resolveFieldText(el.text, item, options).replace(/₹/g, 'Rs.');
           if (el.id === 'el-lot-number' && text.trim() === 'Lot:') continue;
-          const fontSize = Math.max(3.6, (Number(el.fontSize) || 6.5) * scaleY * 0.92);
+          const isSingleLineVal = typeof el.id === 'string' && el.id.startsWith('val-') && el.id !== 'val-mrp';
+          let fontSize = Math.max(3.6, (Number(el.fontSize) || 6.5) * scaleY * 0.92);
+          if (isSingleLineVal && text.length > 0) {
+            const availW = Math.max(40, Math.min(w, pageWidthPt - x - 4));
+            const isBoldPdf = el.fontWeight === 'bold' || el.id === 'val-brand' || el.id === 'val-size';
+            const estW = text.length * fontSize * (isBoldPdf ? 0.68 : 0.57);
+            if (estW > availW) {
+              fontSize = Math.max(4, fontSize * (availW / estW));
+            }
+          }
           doc.font(el.fontWeight === 'bold' ? 'Helvetica-Bold' : 'Helvetica')
             .fontSize(fontSize)
             .fillColor(el.color || '#000000')
@@ -253,7 +333,7 @@ async function generateLabelsPdf(items, template, printerConfig, outputPath, opt
               height: Math.max(8, pageHeightPt - y - 2),
               align: el.textAlign || 'left',
               underline: Boolean(el.underline),
-              lineBreak: true,
+              lineBreak: !isSingleLineVal,
               lineGap: 0
             });
         }
@@ -304,7 +384,12 @@ async function buildLabelSvg(item, template, W, H, options = {}) {
   const rawElements = (template?.elements && template.elements.length > 0)
     ? template.elements
     : APPROVED_LABEL_ELEMENTS;
-  const elements = rawElements.filter((el) => el.type !== 'qrcode');
+  const baseElements = rawElements.filter((el) => el.type !== 'qrcode');
+  const colourFit = computeItemColourFit(item, baseElements, template, options.printerConfig, options);
+  if (colourFit.overflow) {
+    throw new Error(`${item?.skuCode || 'SKU'}: ${colourFit.error}`);
+  }
+  const elements = applyColourLayoutShift(baseElements, colourFit);
 
   const composites = [];
   const svgParts = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#FFFFFF"/>`];
@@ -363,32 +448,65 @@ async function buildLabelSvg(item, template, W, H, options = {}) {
       }
     } else if (el.type === 'line') {
       svgParts.push(`<line x1="${x}" y1="${y}" x2="${x + w}" y2="${y}" stroke="#000000" stroke-width="1.5" shape-rendering="crispEdges"/>`);
+    } else if (el.id === 'val-col') {
+      const baseSvgSize = Math.max(10, Math.round((Number(el.fontSize) || 12.5) * scaleY * 1.02));
+      const fitSvgSize = (!colourFit.isShrunk && !colourFit.isTwoLine)
+        ? baseSvgSize
+        : Number((colourFit.fontSizeUnits * scaleY).toFixed(2));
+      const weight = colourFit.isBold ? 'bold' : 'normal';
+      const baseline1 = y + baseSvgSize;
+      if (colourFit.prefixText) {
+        svgParts.push(
+          `<text x="${x}" y="${baseline1}" font-family="'Arial', 'Helvetica', sans-serif" font-size="${baseSvgSize}" font-weight="${weight}" text-anchor="start" fill="#000000">:</text>`
+        );
+      }
+      const valX = Number((colourFit.valueStartX * scaleX).toFixed(2));
+      colourFit.lines.forEach((lineText, idx) => {
+        if (!lineText) return;
+        const ly = idx === 0
+          ? baseline1
+          : Number((baseline1 + colourFit.lineStepUnits * scaleY).toFixed(2));
+        svgParts.push(
+          `<text x="${valX}" y="${ly}" font-family="'Arial', 'Helvetica', sans-serif" font-size="${fitSvgSize}" font-weight="${weight}" text-anchor="start" fill="#000000">${escapeXml(lineText)}</text>`
+        );
+      });
     } else {
       const text = resolveFieldText(el.text, item, options);
       if (el.id === 'el-lot-number' && text.trim() === 'Lot:') continue;
       if (!text.trim()) continue;
-      const fontSize = Math.max(10, Math.round((Number(el.fontSize) || 8.2) * scaleY * 1.02));
-      const isBold = el.id === 'lbl-brand' || el.id === 'val-brand' || el.id === 'lbl-size' || el.id === 'val-size' || el.id === 'lbl-col' || el.id === 'val-col' || el.id === 'el-code-13' || el.fontWeight === 'bold';
+      const isSingleLineVal = typeof el.id === 'string' && el.id.startsWith('val-') && el.id !== 'val-mrp';
+      let fontSize = Math.max(10, Math.round((Number(el.fontSize) || 8.2) * scaleY * 1.02));
+      const isBold = el.id === 'lbl-brand' || el.id === 'val-brand' || el.id === 'lbl-size' || el.id === 'val-size' || el.id === 'lbl-col' || el.id === 'el-code-13' || el.fontWeight === 'bold';
       const isMedium = el.id === 'lbl-art' || el.id === 'val-art' || el.fontWeight === '500';
       const weight = isBold ? 'bold' : isMedium ? '500' : 'normal';
       const anchor = el.textAlign === 'right' ? 'end' : el.textAlign === 'center' ? 'middle' : 'start';
       const textX = el.textAlign === 'right' ? x + w : el.textAlign === 'center' ? x + w / 2 : x;
       const decoAttr = el.underline ? ' text-decoration="underline"' : '';
 
-      const avgCharW = fontSize * 0.54;
-      const maxChars = Math.max(10, Math.floor(w / avgCharW));
-      const words = text.split(/\s+/);
-      const wrappedLines = [];
-      let cur = '';
-      for (const word of words) {
-        if ((cur + ' ' + word).trim().length <= maxChars) {
-          cur = (cur + ' ' + word).trim();
-        } else {
-          if (cur) wrappedLines.push(cur);
-          cur = word;
+      let wrappedLines = [];
+      if (isSingleLineVal) {
+        const availW = Math.max(60, Math.min(w, W - x - Math.round(8 * scaleX)));
+        const charFactor = isBold ? 0.68 : 0.57;
+        const estW = text.length * fontSize * charFactor;
+        if (estW > availW) {
+          fontSize = Math.max(9, Math.floor(fontSize * (availW / estW)));
         }
+        wrappedLines = [text];
+      } else {
+        const avgCharW = fontSize * 0.54;
+        const maxChars = Math.max(10, Math.floor(w / avgCharW));
+        const words = text.split(/\s+/);
+        let cur = '';
+        for (const word of words) {
+          if ((cur + ' ' + word).trim().length <= maxChars) {
+            cur = (cur + ' ' + word).trim();
+          } else {
+            if (cur) wrappedLines.push(cur);
+            cur = word;
+          }
+        }
+        if (cur) wrappedLines.push(cur);
       }
-      if (cur) wrappedLines.push(cur);
 
       wrappedLines.forEach((line, idx) => {
         const ly = y + fontSize + idx * Math.round(fontSize * 1.18);
@@ -472,7 +590,7 @@ async function generateTsplCommands(items, template, printerConfig, options = {}
 
   for (const item of items) {
     const qty = Math.max(1, Number(item.quantity) || 1);
-    const { bitmapBuf, widthBytes, nativeBarcodeSpec } = await renderTextLayerTsplBitmap(item, template, dotsW, dotsH, options);
+    const { bitmapBuf, widthBytes, nativeBarcodeSpec } = await renderTextLayerTsplBitmap(item, template, dotsW, dotsH, { ...options, dpi, printerConfig });
 
     chunks.push(Buffer.from(`CLS\r\nBITMAP 0,0,${widthBytes},${dotsH},0,`, 'ascii'));
     chunks.push(bitmapBuf);
@@ -548,4 +666,4 @@ async function generateDarknessTestTspl(item, template, printerConfig, options =
   };
 }
 
-module.exports = { generateLabelsPdf, generateTsplCommands, generateDarknessTestTspl, generateLabelPng, resolveFieldText, APPROVED_LABEL_ELEMENTS, DARKNESS_TEST_LEVELS: [10, 12, 14, 15] };
+module.exports = { generateLabelsPdf, generateTsplCommands, generateDarknessTestTspl, generateLabelPng, resolveFieldText, validateItemsColourFit, APPROVED_LABEL_ELEMENTS, DARKNESS_TEST_LEVELS: [10, 12, 14, 15] };

@@ -84,6 +84,13 @@ function AdminRoute({ children }) {
   return children;
 }
 
+function RoleFallbackRedirect() {
+  const { user } = useAuth();
+  const viewMode = localStorage.getItem('threadstock_view_mode');
+  const isAdmin = user?.role === 'admin' && viewMode !== 'user';
+  return <Navigate to={isAdmin ? '/' : '/brands'} replace />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -114,6 +121,7 @@ export default function App() {
               <Route path="import-centre" element={<AdminRoute><ImportCentrePage /></AdminRoute>} />
               <Route path="reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
               <Route path="settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
+              <Route path="*" element={<RoleFallbackRedirect />} />
             </Route>
           </Routes>
         </Suspense>

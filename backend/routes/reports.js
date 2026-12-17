@@ -13,6 +13,7 @@ const AuditLog = require('../models/AuditLog');
 const { authenticate, authorizeRoles } = require('../middleware/auth');
 
 const router = express.Router();
+router.use(authenticate, authorizeRoles('admin'));
 
 // GET /api/reports/overview - Live MongoDB intelligence metrics
 router.get('/overview', authenticate, async (req, res) => {

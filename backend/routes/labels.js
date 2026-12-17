@@ -13,7 +13,7 @@ const PrinterConfig = require('../models/PrinterConfig');
 const Sku = require('../models/Sku');
 const { authenticate, authorizeRoles, recordAudit } = require('../middleware/auth');
 const { generateBarcodePng, validateBarcodeValue } = require('../services/barcodeService');
-const { generateLabelsPdf, generateTsplCommands, generateDarknessTestTspl, generateLabelPng } = require('../services/labelPrintService');
+const { generateLabelsPdf, generateTsplCommands, generateDarknessTestTspl, generateLabelPng, validateItemsColourFit } = require('../services/labelPrintService');
 
 function stripQrElements(elements) {
   if (!Array.isArray(elements)) return elements;
@@ -67,7 +67,7 @@ router.get('/lots', authenticate, async (req, res) => {
 });
 
 // PUT /api/labels/lots
-router.put('/lots', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.put('/lots', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   try {
     const { lNumbers, recentLots, lastCode13, lastLotNumber } = req.body;
     const update = {};
@@ -153,7 +153,7 @@ router.get('/lots', authenticate, async (req, res) => {
 });
 
 // PUT /api/labels/lots
-router.put('/lots', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.put('/lots', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   try {
     const { lNumbers, recentLots, lastCode13, lastLotNumber } = req.body;
     const update = {};
@@ -205,7 +205,7 @@ router.get('/lots', authenticate, async (req, res) => {
 });
 
 // PUT /api/labels/lots
-router.put('/lots', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.put('/lots', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   try {
     const { lNumbers, recentLots, lastCode13, lastLotNumber } = req.body;
     const update = {};
@@ -305,7 +305,7 @@ router.post('/validate-barcode', authenticate, (req, res) => {
 });
 
 // POST /api/labels/print (Admin or Operator)
-router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.post('/print', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   try {
     const {
       items = [],
@@ -358,8 +358,8 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
     const printer = {
       ...(basePrinter || {}),
       resolutionDpi: basePrinter?.resolutionDpi || 203,
-      darkness: darkness !== null && darkness !== undefined ? Number(darkness) : (basePrinter?.darkness ?? 20),
-      speed: speed !== null && speed !== undefined ? Number(speed) : (basePrinter?.speed ?? 15)
+      darkness: darkness !== null && darkness !== undefined ? Number(darkness) : (basePrinter?.darkness ?? 18),
+      speed: speed !== null && speed !== undefined ? Number(speed) : (basePrinter?.speed ?? 8)
     };
 
     // Enrich items from MongoDB SKUs if skuId/skuRef provided
@@ -381,6 +381,7 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
         skuRef: skuDoc?._id || item.skuRef,
         skuCode: skuDoc?.skuCode || item.skuCode || '',
         sellerSkuCode: skuDoc?.sellerSkuCode || item.sellerSkuCode || '',
+        van: skuDoc?.van || item.van || '',
         styleCode: skuDoc?.styleCode || item.styleCode || '',
         styleId: resolvedStyleId,
         styleName: skuDoc?.styleRef?.styleName || item.styleName || '',
@@ -400,6 +401,11 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
 
     const copyCount = Math.max(1, Number(copies) || 1);
     const totalLabels = printableItems.reduce((acc, it) => acc + it.quantity * copyCount, 0);
+    const printOpts = { rotate180, copies: copyCount, labelCode, code13: cleanCode13, lotNumber: cleanLotNumber, mfdBy: String(mfdBy || '').trim() };
+    const colourFitErrors = validateItemsColourFit(printableItems, template, printer, printOpts);
+    if (colourFitErrors.length > 0) {
+      return res.status(400).json({ error: colourFitErrors.join(' | '), colourFitErrors });
+    }
     const jobNumber = `PRT-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
     const pdfFilename = `${jobNumber}.pdf`;
     const pdfPath = path.resolve(__dirname, '../uploads/prints', pdfFilename);
@@ -428,7 +434,6 @@ router.post('/print', authenticate, authorizeRoles('admin', 'operator'), async (
       createdBy: req.user.username
     });
 
-    const printOpts = { rotate180, copies: copyCount, labelCode, code13: cleanCode13, lotNumber: cleanLotNumber, mfdBy: String(mfdBy || '').trim() };
     await generateLabelsPdf(printableItems, template, printer, pdfPath, printOpts);
     const tsplResult = darknessTest
       ? await generateDarknessTestTspl(printableItems[0], template, printer, { ...printOpts, densityLevels })
@@ -514,7 +519,7 @@ router.get('/print-jobs', authenticate, async (req, res) => {
 });
 
 // POST /api/labels/print-jobs/:id/reprint
-router.post('/print-jobs/:id/reprint', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.post('/print-jobs/:id/reprint', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   try {
     const oldJob = await PrintJob.findById(req.params.id).lean();
     if (!oldJob) return res.status(404).json({ error: 'Print job not found' });
@@ -553,7 +558,7 @@ router.post('/print-jobs/:id/reprint', authenticate, authorizeRoles('admin', 'op
 });
 
 // PATCH /api/labels/print-jobs/:id/cancel
-router.patch('/print-jobs/:id/cancel', authenticate, authorizeRoles('admin', 'operator'), async (req, res) => {
+router.patch('/print-jobs/:id/cancel', authenticate, authorizeRoles('admin', 'operator', 'user'), async (req, res) => {
   const job = await PrintJob.findByIdAndUpdate(req.params.id, { $set: { status: 'cancelled' } }, { new: true });
   if (!job) return res.status(404).json({ error: 'Print job not found' });
   res.json({ job });

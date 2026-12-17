@@ -211,6 +211,11 @@ export default function BulkPrintPage() {
         queueItems.map((q) => ({
           skuRef: q._id,
           skuCode: q.skuCode,
+          sellerSkuCode: q.sellerSkuCode || '',
+          van: q.van || '',
+          styleCode: q.styleCode || '',
+          colour: q.colour || '',
+          size: q.size || '',
           quantity: Math.max(1, Number(q.quantity) || 1),
         }))
       )

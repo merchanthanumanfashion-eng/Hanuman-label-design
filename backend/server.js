@@ -25,13 +25,7 @@ const printAgentRoutes = require('./routes/printAgent');
 
 const app = express();
 const server = http.createServer(app);
-const allowedOrigins = process.env.CLIENT_ORIGIN
-  ? Array.from(new Set([
-      ...process.env.CLIENT_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean),
-      'https://hanuman-label-design.vercel.app',
-      'http://localhost:5173'
-    ]))
-  : '*';
+const allowedOrigins = process.env.CLIENT_ORIGIN || '*';
 
 const io = new Server(server, {
   cors: {
@@ -51,7 +45,7 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https://assets.myntassets.com'],
-      connectSrc: ["'self'", 'ws:', 'wss:', 'http://localhost:*', 'https://res.cloudinary.com', 'https://hanuman-label-design.onrender.com', 'wss://hanuman-label-design.onrender.com']
+      connectSrc: ["'self'", 'ws:', 'wss:', 'http://localhost:*', 'https://res.cloudinary.com']
     }
   }
 }));

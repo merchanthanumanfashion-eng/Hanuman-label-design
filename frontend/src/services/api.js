@@ -1,8 +1,6 @@
 import axios from 'axios';
 
-export const BACKEND_URL =
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.PROD ? 'https://hanuman-label-design.onrender.com' : '');
+export const BACKEND_URL = import.meta.env.VITE_API_URL || '';
 
 export function resolveAssetUrl(url) {
   if (!url) return '';

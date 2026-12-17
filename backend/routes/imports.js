@@ -14,6 +14,7 @@ const { authenticate, authorizeRoles, recordAudit } = require('../middleware/aut
 const { runZipImport, runExcelImport, parseExcelBuffer } = require('../services/importEngine');
 
 const router = express.Router();
+router.use(authenticate, authorizeRoles('admin'));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 300 * 1024 * 1024 } });
 
 // GET /api/imports/jobs

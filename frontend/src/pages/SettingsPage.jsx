@@ -8,7 +8,7 @@ export default function SettingsPage() {
   const [printers, setPrinters] = useState([]);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
-  const [newUser, setNewUser] = useState({ username: '', email: '', fullName: '', password: '', role: 'operator' });
+  const [newUser, setNewUser] = useState({ username: '', email: '', fullName: '', password: '', role: 'user' });
 
   const loadAll = () => {
     api.get('/printers').then((r) => setPrinters(r.data.printers || [])).catch(() => {});
@@ -29,7 +29,7 @@ export default function SettingsPage() {
     e.preventDefault();
     try {
       await api.post('/auth/users', newUser);
-      setNewUser({ username: '', email: '', fullName: '', password: '', role: 'operator' });
+      setNewUser({ username: '', email: '', fullName: '', password: '', role: 'user' });
       loadAll();
     } catch (err) {
       alert(err.response?.data?.error || 'Failed to create user');
@@ -57,7 +57,13 @@ export default function SettingsPage() {
 
   const pendingUsers = users.filter((u) => u.approvalStatus === 'pending');
   const managedUsers = users.filter((u) => u.approvalStatus !== 'pending');
+  const activeAdminCount = users.filter((u) => u.role === 'admin' && u.isActive).length;
+  const adminLimitReached = activeAdminCount >= 3;
   const currentUserId = String(user?.id || user?._id || '');
+
+  if (user?.role !== 'admin') {
+    return null;
+  }
 
   return (
     <div>
@@ -179,11 +185,11 @@ export default function SettingsPage() {
                             <button
                               type="button"
                               className="btn btn-sm btn-primary"
-                              onClick={() => updateUserAccount(u._id, { role: 'operator', approvalStatus: 'approved' })}
+                              onClick={() => updateUserAccount(u._id, { role: 'user', approvalStatus: 'approved' })}
                             >
                               Approve as User
                             </button>
-                            {u.requestedRole === 'admin' && (
+                            {u.requestedRole === 'admin' && !adminLimitReached && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-blue"
@@ -230,7 +236,8 @@ export default function SettingsPage() {
               <input className="input" type="email" placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} required />
               <input className="input" type="password" placeholder="Password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} required />
               <select className="select" value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                <option value="admin">Admin</option>
+                <option value="user">User</option>
+                {!adminLimitReached && <option value="admin">Admin</option>}
                 <option value="operator">Operator</option>
                 <option value="readonly">Read-Only</option>
               </select>

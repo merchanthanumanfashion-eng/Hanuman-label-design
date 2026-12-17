@@ -1,9 +1,10 @@
 const jwt = require('jsonwebtoken');
 const AuditLog = require('../models/AuditLog');
+const User = require('../models/User');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'hanuman_threadstock_secret_change_in_production';
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : req.query.token;
 
@@ -13,7 +14,19 @@ function authenticate(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded;
+    const dbUser = await User.findById(decoded.id)
+      .select('_id username fullName email role isActive approvalStatus')
+      .lean();
+    if (!dbUser || dbUser.approvalStatus === 'rejected' || dbUser.approvalStatus === 'pending' || !dbUser.isActive) {
+      return res.status(401).json({ error: 'Invalid or inactive account session' });
+    }
+    req.user = {
+      id: String(dbUser._id),
+      username: dbUser.username,
+      fullName: dbUser.fullName,
+      email: dbUser.email,
+      role: dbUser.role
+    };
     next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });

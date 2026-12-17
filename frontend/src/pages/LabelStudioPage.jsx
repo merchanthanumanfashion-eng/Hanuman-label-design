@@ -8,6 +8,7 @@ import {
 import api, { resolveAssetUrl, cachedGet } from '../services/api';
 import BarcodeCanvas from '../components/BarcodeCanvas';
 import { useAuth } from '../contexts/AuthContext';
+import { layoutColourValue, applyColourLayoutShift } from '../../../shared/colourLabelFit.mjs';
 
 function stripQrElements(elements = []) {
   if (!Array.isArray(elements)) return [];
@@ -226,8 +227,8 @@ export default function LabelStudioPage() {
   const [outputFormat, setOutputFormat] = useState('Printer Commands');
   const [agentStatus, setAgentStatus] = useState({ online: false, lastSeen: null });
   const [activeAgentJob, setActiveAgentJob] = useState(null);
-  const [darkness, setDarkness] = useState(20);
-  const [speed, setSpeed] = useState(15);
+  const [darkness, setDarkness] = useState(18);
+  const [speed, setSpeed] = useState(8);
   const [savingPrinter, setSavingPrinter] = useState(false);
   const [barcodeValidation, setBarcodeValidation] = useState(null);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
@@ -283,8 +284,8 @@ export default function LabelStudioPage() {
         setPrinterId(def._id);
         if (def.position) setPrinterPosition(def.position);
         if (def.outputFormat) setOutputFormat(def.outputFormat);
-        setDarkness(def.darkness && def.darkness >= 20 ? def.darkness : 20);
-        setSpeed(def.speed && def.speed >= 15 ? def.speed : 15);
+        setDarkness(def.darkness ?? 18);
+        setSpeed(def.speed ?? 8);
       }
     }).catch(() => { });
 
@@ -703,6 +704,34 @@ export default function LabelStudioPage() {
       setStatusMsg({ type: 'error', text: 'Please load a SKU before printing.' });
       return;
     }
+    if (previewColourFit.overflow && (bulkQueue.length === 0 || isTest || darknessTest)) {
+      setStatusMsg({ type: 'error', text: previewColourFit.error });
+      return;
+    }
+    if (bulkQueue.length > 0 && !isTest && !darknessTest) {
+      const bulkOverflow = bulkQueue.find((b) => {
+        if (!b?.van && !b?.sellerSkuCode && !b?.colour) return false;
+        const bText = colTplEl
+          ? resolvePreviewText(colTplEl.text, b, { code13, lotNumber, labelCode, mfdBy: mfdByOverride })
+          : `: ${formatCompleteVan(b)}`;
+        return layoutColourValue({
+          elements: baseRenderElements,
+          colourText: bText,
+          dpi: activePrinter?.resolutionDpi || 203,
+          widthMm: labelW,
+          heightMm: labelH,
+          baseCanvasW: canvasW,
+          baseCanvasH: canvasH
+        }).overflow;
+      });
+      if (bulkOverflow) {
+        setStatusMsg({
+          type: 'error',
+          text: `${bulkOverflow.skuCode || 'SKU'}: Colour "${formatCompleteVan(bulkOverflow)}" does not fit in 2 lines at 6 pt inside the label border. Please shorten it before printing.`
+        });
+        return;
+      }
+    }
     if (!activePrinter?.name) {
       setStatusMsg({ type: 'error', text: 'Printer unavailable or disconnected. Check Printer Setup.' });
       return;
@@ -855,13 +884,29 @@ export default function LabelStudioPage() {
   const canvasW = 350;
   const canvasH = 250;
 
+  const baseRenderElements = stripQrElements(activeTpl?.elements || []);
+  const colTplEl = baseRenderElements.find((el) => el.id === 'val-col');
+  const resolvedColourText = colTplEl
+    ? resolvePreviewText(colTplEl.text, sampleSku, { code13, lotNumber, labelCode, mfdBy: mfdByOverride })
+    : `: ${formatCompleteVan(sampleSku)}`;
+  const previewColourFit = layoutColourValue({
+    elements: baseRenderElements,
+    colourText: resolvedColourText,
+    dpi: activePrinter?.resolutionDpi || 203,
+    widthMm: labelW,
+    heightMm: labelH,
+    baseCanvasW: canvasW,
+    baseCanvasH: canvasH
+  });
+  const shiftedRenderElements = applyColourLayoutShift(baseRenderElements, previewColourFit);
+
   const renderLabelCanvas = (interactive = true) => (
     <div
       id={interactive ? 'threadstock-label-print-target' : undefined}
       style={{
         width: canvasW,
         height: canvasH,
-        fontFamily: '"Helvetica", "Arial", sans-serif',
+        fontFamily: '"Arial", "Helvetica", sans-serif',
         background: '#FFFFFF',
         border: '1px solid #D1D5DB',
         borderRadius: 0,
@@ -954,11 +999,14 @@ export default function LabelStudioPage() {
         <div style={{ position: 'absolute', top: alignGuides.y, left: 0, right: 0, height: 1, borderTop: '1px dashed #2563EB', pointerEvents: 'none', zIndex: 20 }} />
       )}
 
-      {stripQrElements(activeTpl?.elements || []).map((el) => {
+      {shiftedRenderElements.map((el) => {
         const isSel = interactive && selectedIds.includes(el.id);
         const isHov = interactive && hoveredId === el.id;
         const resolved = resolvePreviewText(el.text, sampleSku, { code13, lotNumber, labelCode, mfdBy: mfdByOverride });
         if (el.id === 'el-lot-number' && resolved.trim() === 'Lot:') return null;
+        const boxWidth = el.id === 'val-col'
+          ? Math.max(Number(el.width) || 210, previewColourFit.rightBorderX - (Number(el.x) || 126))
+          : el.width;
         return (
           <div
             key={el.id}
@@ -990,7 +1038,7 @@ export default function LabelStudioPage() {
               position: 'absolute',
               left: el.x,
               top: el.y,
-              width: el.width,
+              width: boxWidth,
               height: el.type === 'barcode' || el.type === 'rect' || el.type === 'line' ? el.height : 'auto',
               cursor: interactive ? 'move' : 'default',
               outline: isSel ? '1.5px dashed #2563EB' : isHov ? '1px dotted #93C5FD' : 'none',
@@ -1068,28 +1116,81 @@ export default function LabelStudioPage() {
               </div>
             ) : el.type === 'line' ? (
               <div style={{ width: '100%', height: el.height || 1.5, background: el.color || '#000000' }} />
-            ) : (
+            ) : el.id === 'val-col' ? (
               <div
                 style={{
-                  fontSize: el.fontSize || 7.5,
-                  fontWeight: el.fontWeight || 'normal',
-                  textAlign: el.textAlign || 'left',
-                  textDecoration: el.underline ? 'underline' : 'none',
-                  color: el.color || '#000000',
-                  lineHeight: 1.18,
-                  whiteSpace: el.id === 'val-col' ? 'nowrap' : 'normal',
-                  wordBreak: 'break-word'
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  color: previewColourFit.overflow ? '#BE123C' : (el.color || '#000000'),
+                  textAlign: 'left'
                 }}
               >
-                {el.boldPrefix && resolved.startsWith(el.boldPrefix) ? (
-                  <>
-                    <strong style={{ fontWeight: 'bold' }}>{el.boldPrefix}</strong>
-                    {resolved.slice(el.boldPrefix.length)}
-                  </>
-                ) : (
-                  resolved
+                {previewColourFit.prefixText && (
+                  <span
+                    style={{
+                      fontSize: previewColourFit.baseFontSizeUnits,
+                      fontWeight: el.fontWeight || 'bold',
+                      lineHeight: 1.18,
+                      whiteSpace: 'pre',
+                      flexShrink: 0
+                    }}
+                  >
+                    {previewColourFit.prefixText}
+                  </span>
                 )}
+                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  {previewColourFit.lines.map((lineText, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        fontSize: previewColourFit.fontSizeUnits,
+                        fontWeight: el.fontWeight || 'bold',
+                        lineHeight: previewColourFit.isTwoLine ? `${previewColourFit.lineStepUnits}px` : 1.18,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {lineText}
+                    </div>
+                  ))}
+                </div>
               </div>
+            ) : (
+              (() => {
+                const baseSize = Number(el.fontSize) || 7.5;
+                const isSingleLineVal = typeof el.id === 'string' && el.id.startsWith('val-') && el.id !== 'val-mrp';
+                let fittedSize = baseSize;
+                if (isSingleLineVal && resolved) {
+                  const maxW = Math.max(80, Math.min(Number(el.width) || 210, 342 - (Number(el.x) || 0)));
+                  const charFactor = el.fontWeight === 'bold' || el.id === 'val-brand' || el.id === 'val-size' ? 0.68 : 0.57;
+                  const estW = resolved.length * baseSize * charFactor;
+                  if (estW > maxW) {
+                    fittedSize = Math.max(6.5, Number((baseSize * (maxW / estW)).toFixed(2)));
+                  }
+                }
+                return (
+                  <div
+                    style={{
+                      fontSize: fittedSize,
+                      fontWeight: el.fontWeight || 'normal',
+                      textAlign: el.textAlign || 'left',
+                      textDecoration: el.underline ? 'underline' : 'none',
+                      color: el.color || '#000000',
+                      lineHeight: 1.18,
+                      whiteSpace: isSingleLineVal ? 'nowrap' : 'normal',
+                      wordBreak: 'break-word'
+                    }}
+                  >
+                    {el.boldPrefix && resolved.startsWith(el.boldPrefix) ? (
+                      <>
+                        <strong style={{ fontWeight: 'bold' }}>{el.boldPrefix}</strong>
+                        {resolved.slice(el.boldPrefix.length)}
+                      </>
+                    ) : (
+                      resolved
+                    )}
+                  </div>
+                );
+              })()
             )}
           </div>
         );
@@ -1128,10 +1229,10 @@ export default function LabelStudioPage() {
               <Save size={14} /> Save
             </button>
           )}
-          <button className="btn btn-outline btn-sm" onClick={() => executePrint(true)} disabled={printing}>
+          <button className="btn btn-outline btn-sm" onClick={() => executePrint(true)} disabled={printing || previewColourFit.overflow}>
             Test Print
           </button>
-          <button className="btn btn-blue btn-sm" onClick={() => setPrintDialogOpen(true)}>
+          <button className="btn btn-blue btn-sm" onClick={() => setPrintDialogOpen(true)} disabled={previewColourFit.overflow && bulkQueue.length === 0}>
             <Printer size={14} /> Print...
           </button>
         </div>
@@ -1321,6 +1422,27 @@ export default function LabelStudioPage() {
                 <span>Printer: <strong>{activePrinter.name}</strong></span>
                 {selectedIds.length > 1 && <span>Selected: <strong>{selectedIds.length} items</strong></span>}
               </div>
+
+              {previewColourFit.overflow && (
+                <div
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    background: 'rgba(190,18,60,0.1)',
+                    border: '1px solid rgba(190,18,60,0.3)',
+                    color: '#9F1239',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8
+                  }}
+                >
+                  <AlertTriangle size={16} />
+                  <span>{previewColourFit.error}</span>
+                </div>
+              )}
 
               <div>
                 {renderLabelCanvas(true)}
@@ -1602,15 +1724,15 @@ export default function LabelStudioPage() {
                       <option value={12}>12</option>
                       <option value={14}>14</option>
                       <option value={15}>15</option>
-                      <option value={18}>18</option>
-                      <option value={20}>20 (Max / Default)</option>
+                      <option value={18}>18 (Default)</option>
+                      <option value={20}>20 (Max)</option>
                     </select>
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>Speed (IPS):</label>
                     <select className="select" style={{ width: '100%' }} value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((s) => (
-                        <option key={s} value={s}>{s} IPS{s === 15 ? ' (Fastest / Default)' : ''}</option>
+                        <option key={s} value={s}>{s} IPS{s === 8 ? ' (Default)' : ''}</option>
                       ))}
                     </select>
                   </div>

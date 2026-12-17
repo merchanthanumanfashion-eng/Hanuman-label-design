@@ -25,6 +25,7 @@ const {
 } = require('../services/myntraImageSyncService');
 
 const router = express.Router();
+router.use(authenticate, authorizeRoles('admin'));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 // GET /api/images

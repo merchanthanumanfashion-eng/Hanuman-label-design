@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, Unlock, ArrowRight, UserPlus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import api from '../services/api';
 
 export default function LoginPage() {
   const { login, register, logout } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [accountType, setAccountType] = useState('user'); // 'user' | 'admin'
+  const [adminLimitReached, setAdminLimitReached] = useState(false);
+  const [adminSecretCode, setAdminSecretCode] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
@@ -19,14 +22,35 @@ export default function LoginPage() {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const refreshRegistrationStatus = () => {
+    api.get('/auth/registration-status')
+      .then((res) => {
+        const limitReached = Boolean(res.data?.adminLimitReached);
+        setAdminLimitReached(limitReached);
+        if (limitReached) {
+          setAccountType((prev) => (mode === 'register' && prev === 'admin' ? 'user' : prev));
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshRegistrationStatus();
+  }, []);
+
   const switchMode = (nextMode) => {
     setMode(nextMode);
     setError('');
     setSuccess('');
     setPassword('');
     setConfirmPassword('');
+    setAdminSecretCode('');
     setShowPassword(false);
     setShowConfirmPassword(false);
+    if (nextMode === 'register') {
+      setAccountType('user');
+      refreshRegistrationStatus();
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -43,33 +67,43 @@ export default function LoginPage() {
           setLoading(false);
           return;
         }
-        localStorage.setItem('threadstock_view_mode', accountType === 'user' ? 'user' : 'admin');
-        navigate('/brands');
+        const goAdmin = loggedInUser?.role === 'admin' && accountType === 'admin';
+        localStorage.setItem('threadstock_view_mode', goAdmin ? 'admin' : 'user');
+        navigate(goAdmin ? '/' : '/brands');
       } else if (mode === 'register') {
         if (password !== confirmPassword) {
           setError('Passwords do not match');
           setLoading(false);
           return;
         }
-        await register({
+        const wantsAdmin = accountType === 'admin' && !adminLimitReached;
+        const result = await register({
           fullName,
           username,
           email,
           password,
-          role: accountType === 'admin' ? 'admin' : 'operator'
+          role: wantsAdmin ? 'admin' : 'user',
+          ...(wantsAdmin ? { adminSecretCode } : {})
         });
-        setSuccess('Request sent. You can sign in after the admin approves your account.');
+        setSuccess(result?.message || 'Account created successfully. You can now sign in.');
         setMode('login');
+        setAccountType(result?.user?.role === 'admin' ? 'admin' : 'user');
         setPassword('');
         setConfirmPassword('');
+        setAdminSecretCode('');
+        refreshRegistrationStatus();
       }
     } catch (err) {
       const msg =
         err.response?.data?.error ||
         (err.response?.status === 404
-          ? 'Register/Reset endpoint not found (404) — restart the backend server'
+          ? 'Register endpoint not found (404) — restart the backend server'
           : err.message) ||
         'Request failed';
+      if (/admin registration is closed/i.test(msg)) {
+        setAdminLimitReached(true);
+        setAccountType('user');
+      }
       setError(msg);
     } finally {
       setLoading(false);
@@ -151,23 +185,50 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
               <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Account Type</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${accountType === 'user' ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setAccountType('user')}
-                >
-                  User
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${accountType === 'admin' ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setAccountType('admin')}
-                >
-                  Admin
-                </button>
-              </div>
+              {mode === 'register' && adminLimitReached ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => setAccountType('user')}
+                  >
+                    User
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${accountType === 'user' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setAccountType('user')}
+                  >
+                    User
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${accountType === 'admin' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setAccountType('admin')}
+                  >
+                    Admin
+                  </button>
+                </div>
+              )}
             </div>
+
+            {mode === 'register' && accountType === 'admin' && !adminLimitReached && (
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Admin Secret Code</label>
+                <input
+                  type="password"
+                  className="input"
+                  style={{ width: '100%' }}
+                  placeholder="Enter admin secret code"
+                  value={adminSecretCode}
+                  onChange={(e) => setAdminSecretCode(e.target.value)}
+                  required
+                />
+              </div>
+            )}
 
             {mode === 'register' && (
               <div>
