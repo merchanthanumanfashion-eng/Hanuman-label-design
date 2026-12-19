@@ -479,8 +479,9 @@ export default function ProductImagesPage() {
                               {item.cloudinaryUrls.slice(0, 3).map((u, idx) => (
                                 <img
                                   key={idx}
-                                  src={u}
+                                  src={optimizeCloudinaryUrl(u, 100)}
                                   alt={item.styleId}
+                                  loading="lazy"
                                   style={{ width: 34, height: 42, objectFit: 'cover', borderRadius: 4, border: '1px solid #E5E7EB' }}
                                 />
                               ))}

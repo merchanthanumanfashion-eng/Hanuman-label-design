@@ -15,7 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
-import api, { BACKEND_URL, resolveAssetUrl } from '../services/api';
+import api, { BACKEND_URL, resolveAssetUrl, optimizeCloudinaryUrl } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import ColourSwatch from '../components/ColourSwatch';
 
@@ -605,8 +605,9 @@ export default function ImportCentrePage() {
                     <td>
                       {item.primaryImage ? (
                         <img
-                          src={item.primaryImage}
+                          src={optimizeCloudinaryUrl(item.primaryImage, 100)}
                           alt={item.styleId}
+                          loading="lazy"
                           onClick={() => setImageModal(item)}
                           style={{ width: 36, height: 44, objectFit: 'cover', borderRadius: 4, cursor: 'pointer' }}
                         />
@@ -731,7 +732,7 @@ export default function ImportCentrePage() {
               <strong className="mono">{imageModal.styleId} — {imageModal.brand}</strong>
               <button type="button" className="btn btn-sm btn-outline" onClick={() => setImageModal(null)}><X size={14} /></button>
             </div>
-            <img src={imageModal.primaryImage} alt={imageModal.styleId} style={{ width: '100%', borderRadius: 8, maxHeight: 420, objectFit: 'contain' }} />
+            <img src={optimizeCloudinaryUrl(imageModal.primaryImage, 800)} alt={imageModal.styleId} style={{ width: '100%', borderRadius: 8, maxHeight: 420, objectFit: 'contain' }} />
           </div>
         </div>
       )}

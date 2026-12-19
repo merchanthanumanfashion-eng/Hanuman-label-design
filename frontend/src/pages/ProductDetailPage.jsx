@@ -128,13 +128,19 @@ export default function ProductDetailPage() {
   const { style, skus, templates, images, colourImages, otherColours = [], matrix } = detail;
   const mainStyleImg = style.cloudinaryUrl || style.primaryImage;
   const activeColourUrl = resolveColourImage(selectedColour);
+  const styleGallery = (style.images || []).filter((u) => String(u || '').includes('res.cloudinary.com') && String(u || '').includes('/products/'));
   const gallery = Array.from(
-    new Set([
-      activeColourUrl || mainStyleImg,
-      ...((images || [])
-        .filter((i) => !selectedColour || !i.colour || String(i.colour).toUpperCase() === String(selectedColour).toUpperCase())
-        .map((i) => i.cloudinaryUrl || i.urlPath))
-    ].filter(Boolean))
+    new Set(
+      (styleGallery.length > 0
+        ? [activeColourUrl || mainStyleImg, ...styleGallery]
+        : [
+            activeColourUrl || mainStyleImg,
+            ...((images || [])
+              .filter((i) => !selectedColour || !i.colour || String(i.colour).toUpperCase() === String(selectedColour).toUpperCase())
+              .map((i) => i.cloudinaryUrl || i.urlPath))
+          ]
+      ).filter(Boolean)
+    )
   );
 
   return (
@@ -219,8 +225,21 @@ export default function ProductDetailPage() {
             </div>
 
             <h1 style={{ fontFamily: 'var(--font-editorial)', fontSize: 34, lineHeight: 1.1, marginTop: 8 }}>{style.styleName}</h1>
-            <div className="mono" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6 }}>
-              Style Code: <strong>{style.styleCode}</strong> &nbsp;|&nbsp; Style ID: <strong>{style.styleId}</strong>
+            <div className="mono" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <span>
+                Style Code: <strong>{style.styleCode}</strong> &nbsp;|&nbsp; Style ID: <strong>{style.styleId}</strong>
+              </span>
+              {style.styleId && (
+                <a
+                  href={`https://www.myntra.com/${encodeURIComponent(String(style.styleId).trim())}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm btn-outline"
+                  style={{ color: 'var(--accent-blue)', borderColor: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'inherit', fontWeight: 600, textDecoration: 'none' }}
+                >
+                  <ExternalLink size={12} /> View on Myntra
+                </a>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 18, padding: '14px 0', borderTop: '1px solid var(--border-subtle)', borderBottom: '1px solid var(--border-subtle)' }}>
@@ -243,16 +262,6 @@ export default function ProductDetailPage() {
             <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
               <span>Catalogued: <strong>{style.cataloguedDate || '—'}</strong></span>
               <span>Sheet: <strong>{(style.allSheets && style.allSheets.length > 0) ? style.allSheets.join(' | ') : (style.sheet || '—')}</strong></span>
-              {style.myntraPage && (
-                <a
-                  href={style.myntraPage}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
-                >
-                  <ExternalLink size={12} /> View on Myntra
-                </a>
-              )}
             </div>
 
             {otherColours.length > 0 && (
