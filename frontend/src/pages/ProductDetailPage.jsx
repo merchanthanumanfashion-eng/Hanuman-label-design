@@ -129,6 +129,7 @@ export default function ProductDetailPage() {
   if (!detail?.style) return <div style={{ padding: 40 }}>Product not found.</div>;
 
   const { style, skus, templates, images, colourImages, otherColours = [], matrix } = detail;
+  const activeStyleId = String(selectedSku?.styleId || style.styleId || '').trim();
   const mainStyleImg = style.cloudinaryUrl || style.primaryImage;
   const activeColourUrl = resolveColourImage(selectedColour);
   const styleGallery = (style.images || []).filter((u) => String(u || '').includes('res.cloudinary.com') && String(u || '').includes('/products/'));
@@ -230,11 +231,11 @@ export default function ProductDetailPage() {
             <h1 style={{ fontFamily: 'var(--font-editorial)', fontSize: 34, lineHeight: 1.1, marginTop: 8 }}>{style.styleName}</h1>
             <div className="mono" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
               <span>
-                Style Code: <strong>{style.styleCode}</strong> &nbsp;|&nbsp; Style ID: <strong>{style.styleId}</strong>
+                Style Code: <strong>{style.styleCode}</strong> &nbsp;|&nbsp; Style ID: <strong>{activeStyleId}</strong>
               </span>
-              {style.styleId && (
+              {activeStyleId && (
                 <a
-                  href={`https://www.myntra.com/${encodeURIComponent(String(style.styleId).trim())}`}
+                  href={`https://www.myntra.com/${encodeURIComponent(activeStyleId)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-sm btn-outline"
