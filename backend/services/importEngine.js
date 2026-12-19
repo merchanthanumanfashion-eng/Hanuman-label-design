@@ -186,6 +186,7 @@ function parseExcelBuffer(buffer, filePath) {
           van,
           mrp,
           cataloguedDate,
+          sheetName,
           sourceFile: filePath
         });
       }
@@ -827,7 +828,7 @@ async function runZipImport(zipBuffer, originalFilename, options = {}) {
 async function runExcelImport(
   buffer,
   originalFilename,
-  { triggeredBy = 'system', io = null, replaceMaster = true, clearExisting = false } = {}
+  { triggeredBy = 'system', io = null, replaceMaster = false, clearExisting = false } = {}
 ) {
   const jobId = `IMP-XLSX-${Date.now()}`;
   const job = await ImportJob.create({
@@ -853,11 +854,11 @@ async function runExcelImport(
       throw new Error('No valid product rows found in the uploaded Excel file. Previous active master data remains unchanged.');
     }
 
-    // Stage everything in memory first so a failure never touches existing active data
+    // Stage everything in memory first, grouped STRICTLY by exact Myntra styleId
     const brandsMap = new Map();
     const stylesMap = new Map();
     const skusList = [];
-    const seenSkuKeys = new Set();
+    const seenSkuCodes = new Set();
     const allColours = new Set();
     const allSizes = new Set();
     let duplicateCount = 0;
@@ -881,22 +882,24 @@ async function runExcelImport(
     for (const rec of records) {
       const brand = ensureBrand(rec.brand);
       const { styleCode, colour, size } = parseStyleAndColourFromCode(rec.sellerSkuCode || rec.van, rec.size);
-      const styleKey = `${brand}::${styleCode}`;
+      const exactStyleId = String(rec.styleId || '').trim();
+      const styleKey = exactStyleId || `${brand}::${styleCode}`;
       const { category, subcategory, articleType } = inferCategoryAndSubcategory(rec.articleType, rec.styleName, rec.sourceFile);
+      const sheetName = String(rec.sheetName || '').trim();
 
       if (colour) allColours.add(colour);
       if (size) allSizes.add(size);
 
       if (!stylesMap.has(styleKey)) {
         stylesMap.set(styleKey, {
-          styleId: rec.styleId || styleCode,
+          styleId: exactStyleId,
           styleCode,
-          styleName: rec.styleName || styleCode,
+          styleName: rec.styleName || '',
           brand,
           articleType,
           category,
           subcategory,
-          status: rec.styleStatus === 'Active' ? 'Active' : 'Needs Review',
+          status: rec.styleStatus === 'Active' ? 'Active' : rec.styleStatus === 'Inactive' ? 'Inactive' : rec.styleStatus === 'On Hold' ? 'On Hold' : 'Active',
           sourceFolder: 'EXCEL_MASTER_SHEET',
           sourceFiles: [originalFilename],
           sourceType: 'excel',
@@ -904,41 +907,53 @@ async function runExcelImport(
           verificationNotes: [],
           colours: new Set(),
           sizes: new Set(),
+          sellerSkuCodes: new Set(),
+          skuIds: new Set(),
+          sheets: new Set(),
           mrps: [],
           cataloguedDate: rec.cataloguedDate || ''
         });
       }
 
       const styleObj = stylesMap.get(styleKey);
-      styleObj.colours.add(colour);
-      styleObj.sizes.add(size);
+      if (colour) styleObj.colours.add(colour);
+      if (size) styleObj.sizes.add(size);
+      if (rec.sellerSkuCode) styleObj.sellerSkuCodes.add(rec.sellerSkuCode);
+      if (rec.skuId) styleObj.skuIds.add(rec.skuId);
+      if (sheetName) styleObj.sheets.add(sheetName);
       if (rec.mrp > 0) styleObj.mrps.push(rec.mrp);
+      if (!styleObj.styleName && rec.styleName) styleObj.styleName = rec.styleName;
+      if (!styleObj.cataloguedDate && rec.cataloguedDate) styleObj.cataloguedDate = rec.cataloguedDate;
 
-      const skuUniqueKey = `${brand}::${rec.skuCode}::${rec.sellerSkuCode}`;
-      if (seenSkuKeys.has(skuUniqueKey)) {
+      const skuKey = String(rec.skuCode || '').trim();
+      if (!skuKey) {
+        errors.push({ file: originalFilename, reason: `Skipped row for style ${exactStyleId || styleCode}: missing SKU code`, severity: 'warning' });
+        continue;
+      }
+      if (seenSkuCodes.has(skuKey)) {
         duplicateCount++;
         continue;
       }
-      seenSkuKeys.add(skuUniqueKey);
+      seenSkuCodes.add(skuKey);
 
       skusList.push({
         styleKey,
-        styleId: styleObj.styleId,
+        styleId: exactStyleId,
         styleCode,
         brand,
         sellerSkuCode: rec.sellerSkuCode,
         skuId: rec.skuId,
-        skuCode: rec.skuCode,
+        skuCode: skuKey,
         van: rec.van,
         colour,
         size,
         mrp: rec.mrp,
-        barcodeValue: rec.skuCode || rec.sellerSkuCode,
-        barcodeType: /^\d{13}$/.test(rec.skuCode) ? 'EAN13' : /^\d{8}$/.test(rec.skuCode) ? 'EAN8' : 'CODE128',
+        barcodeValue: skuKey,
+        barcodeType: /^\d{13}$/.test(skuKey) ? 'EAN13' : /^\d{8}$/.test(skuKey) ? 'EAN8' : 'CODE128',
         status: 'Active',
         sourceFile: originalFilename,
         sourceType: 'excel',
-        verificationStatus: (!rec.mrp || !rec.skuCode) ? 'needs_review' : 'verified',
+        verificationStatus: (!rec.mrp || !skuKey) ? 'needs_review' : 'verified',
         verificationNotes: !rec.mrp ? ['Missing MRP in Excel'] : []
       });
     }
@@ -947,9 +962,10 @@ async function runExcelImport(
       throw new Error('Validation failed: 0 valid styles/SKUs extracted. Previous active master data remains unchanged.');
     }
 
-    // Safe replacement ONLY after staging & validation succeed
-    if (replaceMaster || clearExisting) {
-      emitProgress(45, 'Activating new master workbook (replacing previous active dataset)');
+    // Never silently delete existing ProductStyles/SKUs on a normal Excel upload.
+    // Only clear if the caller explicitly passes clearExisting === true.
+    if (clearExisting === true) {
+      emitProgress(45, 'Clearing previous dataset as explicitly requested');
       await Promise.all([
         ProductStyle.deleteMany({}),
         Sku.deleteMany({}),
@@ -957,64 +973,111 @@ async function runExcelImport(
       ]);
     }
 
-    emitProgress(55, `Upserting ${brandsMap.size} brands and ${stylesMap.size} styles`);
+    emitProgress(55, `Upserting ${brandsMap.size} brands and ${stylesMap.size} styles (by exact Style ID)`);
     for (const b of brandsMap.values()) {
       await Brand.findOneAndUpdate(
         { name: b.name },
-        { $set: b },
+        { $setOnInsert: b },
         { upsert: true, new: true }
       );
     }
     const allBrands = await Brand.find({}).lean();
     const brandIdMap = new Map(allBrands.map(b => [b.name, b._id]));
 
-    // Match any existing ProductImages by styleId or styleCode
-    const existingImages = await ProductImage.find({}).lean();
-    const imageByStyleId = new Map();
-    const imageByStyleCode = new Map();
+    // Load existing ProductStyles so we NEVER clear cloudinaryUrl, hasImage, colourImages, or overwrite non-empty fields with blanks
+    const incomingStyleIds = Array.from(stylesMap.values()).map(s => s.styleId).filter(Boolean);
+    const existingStylesList = await ProductStyle.find({ styleId: { $in: incomingStyleIds } }).lean();
+    const existingStyleById = new Map(existingStylesList.map(st => [String(st.styleId), st]));
+
+    // Match existing ProductImages strictly by exact styleId (never loosely by styleCode)
+    const existingImages = incomingStyleIds.length
+      ? await ProductImage.find({ styleId: { $in: incomingStyleIds } }).sort({ isPrimary: -1, createdAt: 1 }).lean()
+      : [];
+    const imagesByStyleId = new Map();
     for (const im of existingImages) {
-      const url = im.cloudinaryUrl || im.urlPath;
-      if (!url) continue;
-      if (im.styleId) {
-        if (!imageByStyleId.has(im.styleId)) imageByStyleId.set(im.styleId, []);
-        imageByStyleId.get(im.styleId).push(url);
-      }
-      if (im.styleCode) {
-        if (!imageByStyleCode.has(im.styleCode)) imageByStyleCode.set(im.styleCode, []);
-        imageByStyleCode.get(im.styleCode).push(url);
-      }
+      const sid = String(im.styleId || '').trim();
+      if (!sid) continue;
+      if (!imagesByStyleId.has(sid)) imagesByStyleId.set(sid, []);
+      imagesByStyleId.get(sid).push(im);
     }
 
-    const styleIdMap = new Map();
     const styleOps = [];
     for (const [key, s] of stylesMap.entries()) {
-      const mrpMin = s.mrps.length ? Math.min(...s.mrps) : 0;
-      const mrpMax = s.mrps.length ? Math.max(...s.mrps) : 0;
-      const matchedImgs = imageByStyleId.get(s.styleId) || imageByStyleCode.get(s.styleCode) || [];
+      const existing = s.styleId ? existingStyleById.get(String(s.styleId)) : null;
+      const matchedImgDocs = s.styleId ? (imagesByStyleId.get(String(s.styleId)) || []) : [];
+      const primaryImgDoc = matchedImgDocs.find(i => i.isPrimary) || matchedImgDocs[0] || null;
+      const matchedUrls = Array.from(new Set(matchedImgDocs.map(i => i.cloudinaryUrl || i.urlPath).filter(Boolean)));
+      const matchedCloudUrl = matchedImgDocs.find(i => i.isPrimary && i.cloudinaryUrl)?.cloudinaryUrl
+        || matchedImgDocs.find(i => i.cloudinaryUrl)?.cloudinaryUrl
+        || '';
+      const matchedCloudPubId = matchedImgDocs.find(i => i.isPrimary && i.cloudinaryPublicId)?.cloudinaryPublicId
+        || matchedImgDocs.find(i => i.cloudinaryPublicId)?.cloudinaryPublicId
+        || '';
+
+      const setFields = {
+        styleId: s.styleId || existing?.styleId || key,
+        styleCode: s.styleCode || existing?.styleCode || '',
+        brand: s.brand || existing?.brand || '',
+        brandRef: brandIdMap.get(s.brand) || existing?.brandRef,
+        sourceType: 'excel',
+        verificationStatus: 'verified'
+      };
+
+      // Only update non-empty text fields; never overwrite existing values with blanks
+      const keepIfBlank = (field, incoming) => {
+        const val = String(incoming || '').trim();
+        if (val) setFields[field] = val;
+        else if (existing && existing[field]) setFields[field] = existing[field];
+      };
+      keepIfBlank('styleName', s.styleName);
+      keepIfBlank('articleType', s.articleType);
+      keepIfBlank('category', s.category);
+      keepIfBlank('subcategory', s.subcategory);
+      keepIfBlank('status', s.status);
+      keepIfBlank('cataloguedDate', s.cataloguedDate);
+
+      // Build/preserve Myntra page link from exact numeric styleId
+      const existingMyntra = String(existing?.myntraPage || '').trim();
+      if (existingMyntra) {
+        setFields.myntraPage = existingMyntra;
+      } else if (/^\d+$/.test(String(setFields.styleId))) {
+        setFields.myntraPage = `https://www.myntra.com/${setFields.styleId}`;
+      }
+
+      // Preserve & merge sheets without clearing existing sheet names
+      const incomingSheets = Array.from(s.sheets).filter(Boolean);
+      const mergedSheets = Array.from(new Set([...(existing?.allSheets || []).filter(Boolean), ...incomingSheets]));
+      if (mergedSheets.length > 0) {
+        setFields.allSheets = mergedSheets;
+        setFields.sheet = existing?.sheet || mergedSheets[0];
+      } else if (existing?.sheet) {
+        setFields.sheet = existing.sheet;
+      }
+
+      // Preserve cloudinaryUrl, cloudinaryPublicId, primaryImage, images, hasImage, colourImages
+      const nextCloudUrl = String(existing?.cloudinaryUrl || '').trim() || matchedCloudUrl;
+      const nextCloudPubId = String(existing?.cloudinaryPublicId || '').trim() || matchedCloudPubId;
+      const nextPrimary = String(existing?.primaryImage || '').trim() || nextCloudUrl || matchedUrls[0] || '';
+      const existingImgs = Array.isArray(existing?.images) ? existing.images.filter(Boolean) : [];
+      const mergedImages = existingImgs.length > 0 ? existingImgs : matchedUrls;
+
+      if (nextCloudUrl) setFields.cloudinaryUrl = nextCloudUrl;
+      if (nextCloudPubId) setFields.cloudinaryPublicId = nextCloudPubId;
+      if (nextPrimary) setFields.primaryImage = nextPrimary;
+      if (mergedImages.length > 0) setFields.images = mergedImages;
+      setFields.hasImage = Boolean(existing?.hasImage || nextCloudUrl || nextPrimary);
+
+      if (existing?.colourImages && typeof existing.colourImages === 'object' && Object.keys(existing.colourImages).length > 0) {
+        setFields.colourImages = existing.colourImages;
+      }
+
       const upsertFilter = s.styleId ? { styleId: s.styleId } : { brand: s.brand, styleCode: s.styleCode };
       styleOps.push({
         updateOne: {
           filter: upsertFilter,
           update: {
-            $set: {
-              styleId: s.styleId,
-              styleCode: s.styleCode,
-              styleName: s.styleName,
-              brand: s.brand,
-              brandRef: brandIdMap.get(s.brand),
-              articleType: s.articleType,
-              category: s.category,
-              subcategory: s.subcategory,
-              status: s.status,
-              primaryImage: matchedImgs[0] || '',
-              images: matchedImgs,
-              colours: Array.from(s.colours),
-              sizes: Array.from(s.sizes),
-              mrpMin,
-              mrpMax,
-              skuCount: skusList.filter(k => k.styleKey === key).length,
-              cataloguedDate: s.cataloguedDate
-            }
+            $set: setFields,
+            $addToSet: { sourceFiles: originalFilename }
           },
           upsert: true
         }
@@ -1022,41 +1085,104 @@ async function runExcelImport(
     }
     if (styleOps.length > 0) await ProductStyle.bulkWrite(styleOps, { ordered: false });
 
-    const allStyles = await ProductStyle.find({}).lean();
-    for (const st of allStyles) {
-      if (st.styleId) styleIdMap.set(st.styleId, st._id);
-      styleIdMap.set(`${st.brand}::${st.styleCode}`, st._id);
+    const touchedStyles = await ProductStyle.find({ styleId: { $in: incomingStyleIds } }).select('_id styleId brand styleCode primaryImage cloudinaryUrl').lean();
+    const styleIdMap = new Map();
+    const styleMetaMap = new Map();
+    for (const st of touchedStyles) {
+      if (st.styleId) {
+        styleIdMap.set(String(st.styleId), st._id);
+        styleMetaMap.set(String(st.styleId), st);
+      }
     }
 
-    emitProgress(72, `Upserting ${skusList.length} SKUs`);
-    const skuOps = skusList.map(k => ({
-      updateOne: {
-        filter: { brand: k.brand, skuCode: k.skuCode, sellerSkuCode: k.sellerSkuCode },
-        update: {
-          $set: {
-            styleRef: (k.styleId && styleIdMap.get(k.styleId)) || styleIdMap.get(k.styleKey),
-            styleId: k.styleId,
-            styleCode: k.styleCode,
-            skuId: k.skuId,
-            van: k.van,
-            colour: k.colour,
-            size: k.size,
-            mrp: k.mrp,
-            barcodeValue: k.barcodeValue,
-            barcodeType: k.barcodeType,
-            status: k.status,
-            sourceFile: k.sourceFile,
-            sourceType: k.sourceType,
-            verificationStatus: k.verificationStatus,
-            verificationNotes: k.verificationNotes
-          }
-        },
-        upsert: true
-      }
-    }));
+    // Match existing SKUs strictly by skuCode; never wipe existing imageUrl/fields with blank values
+    const incomingSkuCodes = skusList.map(k => k.skuCode);
+    const existingSkusList = await Sku.find({ skuCode: { $in: incomingSkuCodes } }).lean();
+    const existingSkuByCode = new Map(existingSkusList.map(k => [k.skuCode, k]));
+
+    emitProgress(72, `Upserting ${skusList.length} SKUs (by exact SKU code)`);
+    const skuOps = skusList.map(k => {
+      const existing = existingSkuByCode.get(k.skuCode);
+      const styleMeta = k.styleId ? styleMetaMap.get(String(k.styleId)) : null;
+      const setSku = {
+        styleRef: (k.styleId && styleIdMap.get(String(k.styleId))) || existing?.styleRef,
+        styleId: k.styleId || existing?.styleId || '',
+        styleCode: k.styleCode || existing?.styleCode || '',
+        brand: k.brand || existing?.brand || '',
+        skuCode: k.skuCode,
+        sourceFile: k.sourceFile,
+        sourceType: k.sourceType,
+        verificationStatus: k.verificationStatus
+      };
+      if (k.sellerSkuCode) setSku.sellerSkuCode = k.sellerSkuCode;
+      else if (existing?.sellerSkuCode) setSku.sellerSkuCode = existing.sellerSkuCode;
+      if (k.skuId) setSku.skuId = k.skuId;
+      else if (existing?.skuId) setSku.skuId = existing.skuId;
+      if (k.van) setSku.van = k.van;
+      else if (existing?.van) setSku.van = existing.van;
+      if (k.colour && k.colour !== 'UNSPECIFIED') setSku.colour = k.colour;
+      else if (existing?.colour) setSku.colour = existing.colour;
+      else setSku.colour = k.colour || 'UNSPECIFIED';
+      if (k.size && k.size !== 'FREE') setSku.size = k.size;
+      else if (existing?.size) setSku.size = existing.size;
+      else setSku.size = k.size || 'FREE';
+      if (k.mrp > 0) setSku.mrp = k.mrp;
+      else if (existing?.mrp > 0) setSku.mrp = existing.mrp;
+      if (k.barcodeValue) setSku.barcodeValue = k.barcodeValue;
+      else if (existing?.barcodeValue) setSku.barcodeValue = existing.barcodeValue;
+      if (k.barcodeType) setSku.barcodeType = k.barcodeType;
+      const keepImg = String(existing?.imageUrl || '').trim() || String(styleMeta?.cloudinaryUrl || styleMeta?.primaryImage || '').trim();
+      if (keepImg) setSku.imageUrl = keepImg;
+      setSku.status = k.status || existing?.status || 'Active';
+
+      return {
+        updateOne: {
+          filter: { skuCode: k.skuCode },
+          update: { $set: setSku },
+          upsert: true
+        }
+      };
+    });
     if (skuOps.length > 0) await Sku.bulkWrite(skuOps, { ordered: false });
 
-    // Upsert ListingSyncItems for Myntra & Cloudinary sync
+    // Recompute exact style aggregates (colours, sizes, sellerSkuCodes, skuIds, mrpMin, mrpMax, skuCount) from saved SKUs
+    const touchedStyleObjIds = touchedStyles.map(st => st._id);
+    if (touchedStyleObjIds.length > 0) {
+      const skuAggs = await Sku.aggregate([
+        { $match: { styleRef: { $in: touchedStyleObjIds } } },
+        {
+          $group: {
+            _id: '$styleRef',
+            colours: { $addToSet: '$colour' },
+            sizes: { $addToSet: '$size' },
+            sellerSkuCodes: { $addToSet: '$sellerSkuCode' },
+            skuIds: { $addToSet: '$skuId' },
+            mrpMin: { $min: { $cond: [{ $gt: ['$mrp', 0] }, '$mrp', null] } },
+            mrpMax: { $max: '$mrp' },
+            skuCount: { $sum: 1 }
+          }
+        }
+      ]);
+      const aggOps = skuAggs.map(a => ({
+        updateOne: {
+          filter: { _id: a._id },
+          update: {
+            $set: {
+              colours: (a.colours || []).filter(c => c && c !== 'UNSPECIFIED').sort(),
+              sizes: (a.sizes || []).filter(Boolean).sort(),
+              sellerSkuCodes: (a.sellerSkuCodes || []).filter(Boolean),
+              skuIds: (a.skuIds || []).filter(Boolean),
+              mrpMin: a.mrpMin || 0,
+              mrpMax: a.mrpMax || 0,
+              skuCount: a.skuCount || 0
+            }
+          }
+        }
+      }));
+      if (aggOps.length > 0) await ProductStyle.bulkWrite(aggOps, { ordered: false });
+    }
+
+    // Upsert ListingSyncItems safely (never reset already-synced status)
     if (myntraParsed.items.length > 0) {
       const syncOps = myntraParsed.items.map(item => ({
         updateOne: {
@@ -1072,7 +1198,9 @@ async function runExcelImport(
               styleName: item.styleName,
               sheetName: item.sheetName,
               sourceRowCount: item.sourceRowCount,
-              unmatchedReason: item.unmatchedReason,
+              unmatchedReason: item.unmatchedReason
+            },
+            $setOnInsert: {
               syncStatus: item.syncStatus
             }
           },

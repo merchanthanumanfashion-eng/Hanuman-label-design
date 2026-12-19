@@ -156,23 +156,28 @@ async function main() {
     const stylePayload = {
       styleId,
       styleCode,
-      styleName: String(rawStyle.styleName || styleCode).trim(),
+      styleName: String(rawStyle.styleName || existingStyle?.styleName || styleCode).trim(),
       brand: brandName,
       brandRef: brandDoc._id,
       articleType,
       category,
       subcategory,
-      primaryImage: mainEntry ? mainEntry.cloudinaryUrl : '',
-      cloudinaryUrl: mainEntry ? mainEntry.cloudinaryUrl : '',
-      cloudinaryPublicId: mainEntry ? mainEntry.cloudinaryPublicId : '',
-      images: allCloudinaryUrls,
-      colourImages,
-      hasImage: Boolean(mainEntry),
+      primaryImage: mainEntry ? mainEntry.cloudinaryUrl : (existingStyle?.primaryImage || ''),
+      cloudinaryUrl: mainEntry ? mainEntry.cloudinaryUrl : (existingStyle?.cloudinaryUrl || ''),
+      cloudinaryPublicId: mainEntry ? mainEntry.cloudinaryPublicId : (existingStyle?.cloudinaryPublicId || ''),
+      images: allCloudinaryUrls.length > 0 ? allCloudinaryUrls : (existingStyle?.images || []),
+      colourImages: Object.keys(colourImages).length > 0 ? colourImages : (existingStyle?.colourImages || {}),
+      hasImage: Boolean(mainEntry || existingStyle?.hasImage || existingStyle?.cloudinaryUrl || existingStyle?.primaryImage),
+      myntraPage: String(existingStyle?.myntraPage || '').trim() || `https://www.myntra.com/${styleId}`,
       status: 'Active',
       verificationStatus: 'verified',
       sourceType: 'excel',
-      cataloguedDate: String(rawStyle.cataloguedDate || '').trim()
+      cataloguedDate: String(rawStyle.cataloguedDate || existingStyle?.cataloguedDate || '').trim()
     };
+    if (existingStyle?.sheet) stylePayload.sheet = existingStyle.sheet;
+    if (Array.isArray(existingStyle?.allSheets) && existingStyle.allSheets.length > 0) {
+      stylePayload.allSheets = existingStyle.allSheets;
+    }
 
     let styleDoc;
     if (existingStyle) {
