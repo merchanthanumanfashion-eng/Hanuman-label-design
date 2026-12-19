@@ -28,13 +28,16 @@ export default function ProductDetailPage() {
   const resolveColourImage = (col, data = detail) => {
     if (!data) return '';
     const map = data.colourImages || data.style?.colourImages || {};
-    const upper = String(col || '').toUpperCase();
+    const upper = String(col || '').trim().toUpperCase();
     const mapped = (col && map[col]) || (upper && map[upper]) || '';
-    if (data.style?.cloudinaryUrl && (!mapped || mapped === data.style?.primaryImage)) {
-      return data.style.cloudinaryUrl;
-    }
     if (mapped) return mapped;
-    const matchingImg = (data.images || []).find((im) => String(im.colour || '').toUpperCase() === upper);
+    const matchingSku = (data.skus || []).find(
+      (sk) => String(sk.colour || '').trim().toUpperCase() === upper && sk.imageUrl
+    );
+    if (matchingSku?.imageUrl) return matchingSku.imageUrl;
+    const matchingImg = (data.images || []).find(
+      (im) => String(im.colour || '').trim().toUpperCase() === upper && (im.cloudinaryUrl || im.urlPath)
+    );
     if (matchingImg?.cloudinaryUrl) return matchingImg.cloudinaryUrl;
     if (matchingImg?.urlPath) return matchingImg.urlPath;
     return data.style?.cloudinaryUrl || data.style?.primaryImage || data.images?.[0]?.cloudinaryUrl || data.images?.[0]?.urlPath || '';
@@ -438,7 +441,17 @@ export default function ProductDetailPage() {
               {skus.map((sk) => {
                 const checked = selectedSkuIds.has(sk._id);
                 return (
-                  <tr key={sk._id} style={{ cursor: 'pointer' }} onClick={() => setSelectedSku(sk)}>
+                  <tr
+                    key={sk._id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setSelectedSku(sk);
+                      if (sk.colour) {
+                        setSelectedColour(sk.colour);
+                        setActiveImage(sk.imageUrl || resolveColourImage(sk.colour));
+                      }
+                    }}
+                  >
                     <td onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
