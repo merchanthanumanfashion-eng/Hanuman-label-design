@@ -962,15 +962,13 @@ async function runExcelImport(
       throw new Error('Validation failed: 0 valid styles/SKUs extracted. Previous active master data remains unchanged.');
     }
 
-    // Never silently delete existing ProductStyles/SKUs on a normal Excel upload.
-    // Only clear if the caller explicitly passes clearExisting === true.
+    // Safe upsert mode: Excel imports NEVER wipe existing ProductStyles, SKUs, or images.
     if (clearExisting === true) {
-      emitProgress(45, 'Clearing previous dataset as explicitly requested');
-      await Promise.all([
-        ProductStyle.deleteMany({}),
-        Sku.deleteMany({}),
-        ListingSyncItem.deleteMany({})
-      ]);
+      errors.push({
+        file: originalFilename,
+        reason: 'Full wipe skipped for Excel import to protect existing styles, colour photos, and Cloudinary links.',
+        severity: 'info'
+      });
     }
 
     emitProgress(55, `Upserting ${brandsMap.size} brands and ${stylesMap.size} styles (by exact Style ID)`);

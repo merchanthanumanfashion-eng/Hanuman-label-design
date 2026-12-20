@@ -84,7 +84,7 @@ router.post('/upload', authenticate, authorizeRoles('admin'), upload.single('fil
       ? await runExcelImport(req.file.buffer, req.file.originalname, {
           triggeredBy: req.user.username,
           io,
-          clearExisting
+          clearExisting: false
         })
       : await runZipImport(req.file.buffer, req.file.originalname, {
           triggeredBy: req.user.username,

@@ -137,7 +137,7 @@ export default function ImportCentrePage() {
     if (!stagedFile) return;
     const fd = new FormData();
     fd.append('file', stagedFile);
-    fd.append('clearExisting', 'true');
+    fd.append('clearExisting', 'false');
     setRunning(true);
     setBanner(null);
     setProgress({ percent: 8, phase: `Uploading ${stagedFile.name}...` });
