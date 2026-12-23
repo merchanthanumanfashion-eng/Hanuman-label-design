@@ -153,7 +153,7 @@ export default function ImportCentrePage() {
       const job = res.data.job;
       setBanner({
         type: 'success',
-        text: `Master workbook "${job.filename}" activated (${job.summary?.totalStyles || 0} styles, ${job.summary?.totalSkus || 0} SKUs).`,
+        text: `Imported "${job.filename}" safely — added/updated ${job.summary?.totalStyles || 0} style(s) and ${job.summary?.totalSkus || 0} SKU(s). Existing styles were kept untouched.`,
       });
       setStagedFile(null);
       setPreviewData(null);
@@ -251,7 +251,7 @@ export default function ImportCentrePage() {
             Import Centre
           </h1>
           <p style={{ margin: '6px 0 0', fontSize: 13, color: '#CBD5E1' }}>
-            Upload your latest Excel master workbook to atomically update Catalogue, SKUs, and Myntra/Cloudinary sync.
+            Upload a full listing sheet or a small sheet with only new styles — new styles are added and matching styles are updated safely without deleting any existing product or photo.
           </p>
         </div>
 
@@ -457,7 +457,7 @@ export default function ImportCentrePage() {
             )}
             {isAdmin && (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => fileInputRef.current?.click()}>
-                <RefreshCw size={13} /> Replace Master File
+                <RefreshCw size={13} /> Add / Update Excel
               </button>
             )}
           </div>

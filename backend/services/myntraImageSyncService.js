@@ -101,10 +101,10 @@ function parseMyntraListingWorkbook(buffer) {
     const headers = rows[headerIdx].map(normalizeHeader);
 
     const colIndex = {
-      articleType: headers.findIndex((h) => h === 'article type'),
+      articleType: headers.findIndex((h) => h === 'article type' || h === 'category'),
       brand: headers.findIndex((h) => h === 'brand'),
       styleId: headers.findIndex((h) => h === 'style id' || h === 'styleid'),
-      styleName: headers.findIndex((h) => h === 'style name'),
+      styleName: headers.findIndex((h) => h === 'style name' || h === 'product name'),
       sellerSku: headers.findIndex((h) => h === 'seller sku code' || h === 'seller sku'),
       skuCode: headers.findIndex((h) => h === 'sku code' || h === 'article number' || h === 'article no'),
       colour: headers.findIndex((h) => h === 'colour' || h === 'color'),
